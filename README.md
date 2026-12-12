@@ -216,6 +216,14 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 | `unknown_secret_access` | unknown | 6 | The sandbox ran, but its filesystem does not record access times, so decoy-file reads cannot be seen. |
 | `unknown_registry` | unknown | 4 | No Wellknown record matched, so availability history, TLS and ownership are unknown. |
 
+## Deploy on BoxLite Cloud
+
+`scripts/deploy-boxlite.sh` runs the web UI and `/mcp` in a BoxLite Cloud box and prints a public HTTPS URL.
+It needs the `boxlite` CLI, `BOXLITE_API_KEY`, and a local `.env` with `SANDCOVERY_API_KEY`. The `.env` is copied into the box and nowhere else.
+`sh scripts/deploy-boxlite.sh update` ships the current commit to the same box.
+
+A public instance limits itself: one sandbox run at a time, `PREFLIGHT_RUNS_PER_HOUR` new web checks per IP (default 6) and `PREFLIGHT_SANDBOX_RUNS_PER_HOUR` sandbox runs in total (default 30), covering `/mcp` too.
+
 ## Limits
 
 - One run, one set of inputs. A server that behaves only on certain inputs, after a delay or on a date can pass. Treat `safe_to_connect` as "nothing suspicious observed".

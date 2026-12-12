@@ -117,7 +117,19 @@ export interface SandboxRun {
   install?: { version?: string; installScripts: string[]; log: string };
 }
 
+// Process-wide budget for sandbox runs (web UI and /mcp alike), so a public deployment
+// cannot drain the Sandcovery quota. PREFLIGHT_SANDBOX_RUNS_PER_HOUR, default 30.
+const sandboxStarts: number[] = [];
+function takeSandboxBudget() {
+  const limit = Number(process.env.PREFLIGHT_SANDBOX_RUNS_PER_HOUR ?? 30);
+  const now = Date.now();
+  while (sandboxStarts.length && now - sandboxStarts[0] > 3_600_000) sandboxStarts.shift();
+  if (sandboxStarts.length >= limit) throw new Error(`sandbox budget of ${limit} runs per hour used up on this server; try again later`);
+  sandboxStarts.push(now);
+}
+
 export async function runInSandbox(target: SandboxTarget, callTools = true, emit: Emit = () => {}): Promise<SandboxRun> {
+  takeSandboxBudget();
   emit({ type: "step", step: "sandbox", status: "running", detail: "creating Sandcovery sandbox" });
   const box = await sc.createSandbox({ ttlSeconds: Number(process.env.SANDCOVERY_TTL_SECONDS ?? 600) });
   const provider = typeof box.provider === "string" ? box.provider : (box.provider as { name?: string } | undefined)?.name;
