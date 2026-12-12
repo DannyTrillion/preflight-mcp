@@ -7,6 +7,10 @@ import { renderLab } from "./lab.js";
 import { renderAgent } from "./agent.js";
 
 const app = $("#app");
+const island = $("#island");
+const links = $("#links");
+const hl = $("#hl");
+const burger = $("#burger");
 let cleanup = null;
 
 function route() {
@@ -20,7 +24,10 @@ function route() {
   else if (p === "/lab") (name = "lab"), (cleanup = renderLab(app, go));
   else if (p === "/agent") (name = "agent"), (cleanup = renderAgent(app, go));
   else cleanup = renderHome(app, go);
-  $$(".links a[data-route]").forEach((a) => a.classList.toggle("on", a.dataset.route === name || (name === "report" && false)));
+  $$("a[data-route]", links).forEach((a) => a.classList.toggle("on", a.dataset.route === name));
+  island.classList.remove("open");
+  burger.setAttribute("aria-expanded", "false");
+  requestAnimationFrame(() => moveHl());
   document.title = { home: "Preflight · check an MCP server before your agent trusts it", lab: "Attack lab · Preflight", agent: "Agent demo · Preflight", run: "Running · Preflight", report: "Report · Preflight" }[name];
 }
 
@@ -42,8 +49,66 @@ document.addEventListener("click", (e) => {
   go(a.getAttribute("href"));
 });
 
+// ---------- island header ----------
+// Sliding highlight: sits behind the active link and follows the hovered one.
+function moveHl(target) {
+  const a = target ?? $("a.on", links);
+  if (!a || getComputedStyle(links).display === "none") return hl.classList.remove("show");
+  hl.style.width = `${a.offsetWidth}px`;
+  hl.style.transform = `translateX(${a.offsetLeft}px)`;
+  hl.classList.add("show");
+}
+$$("a", links).forEach((a) => a.addEventListener("pointerenter", () => moveHl(a)));
+links.addEventListener("pointerleave", () => moveHl());
+window.addEventListener("resize", () => moveHl());
+document.fonts?.ready.then(() => moveHl());
+
+// A light on the island's border follows the cursor.
+island.addEventListener("pointermove", (e) => {
+  const r = island.getBoundingClientRect();
+  island.style.setProperty("--gx", `${e.clientX - r.left}px`);
+  island.style.setProperty("--gy", `${e.clientY - r.top}px`);
+});
+
+// Compact once the page scrolls.
+const onScroll = () => island.classList.toggle("scrolled", window.scrollY > 24);
+window.addEventListener("scroll", onScroll, { passive: true });
+onScroll();
+
+// Mobile menu.
+burger.addEventListener("click", () => burger.setAttribute("aria-expanded", String(island.classList.toggle("open"))));
+
+// "/" or Cmd/Ctrl+K jumps to the check input from anywhere.
+function focusCheck() {
+  const q = $("#q");
+  if (q) {
+    q.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => (q.focus({ preventScroll: true }), q.select()), 250);
+    return;
+  }
+  go("/");
+  setTimeout(() => $("#q")?.focus(), 450);
+}
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "");
+  if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))) {
+    e.preventDefault();
+    focusCheck();
+  }
+});
+document.addEventListener(
+  "click",
+  (e) => {
+    if (!e.target.closest("[data-focus-check]")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    focusCheck();
+  },
+  true,
+);
+
 const mcp = `${location.origin}/mcp`;
-$("#mcpUrl").textContent = mcp.replace(/^https?:\/\//, "");
+$("#mcpUrl").textContent = mcp;
 $("#mcpPill").addEventListener("click", () => copy(mcp, "MCP endpoint copied"));
 
 route();

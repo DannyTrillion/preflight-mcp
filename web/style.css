@@ -742,8 +742,92 @@ pre.json .k { color: #d4d4d4; } pre.json .s { color: #8f8f8f; } pre.json .n { co
 /* footer */
 .foot { border-top-color: rgba(255, 255, 255, .06); }
 .display { font-size: clamp(40px, 5.3vw, 74px); }
-.hero-top { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+@media (min-width: 1021px) { .hero-top { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); } }
 .tl-ph { height: 42px; }
 .tl-ph .tick { top: 7px; height: 11px; }
 .tl-ph .nm { bottom: 6px; }
 .mx-row.head .tq { color: var(--dim); font-size: 12px; }
+
+/* =========================================================
+   Floating island header
+   ========================================================= */
+.nav { display: none; }
+main { padding-top: 84px; }
+.island-wrap { position: fixed; top: 14px; left: 0; right: 0; z-index: 40; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+.island {
+  pointer-events: auto; position: relative; width: min(980px, 100%); height: 56px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 8px 0 16px;
+  border-radius: 16px; background: rgba(18, 18, 18, .62);
+  backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .4), 0 16px 48px -16px rgba(0, 0, 0, .9);
+  transition: height .45s var(--ease-out), width .45s var(--ease-out), background .3s, border-color .3s, border-radius .45s var(--ease-out);
+  animation: island-in .8s var(--ease-out) both;
+}
+@keyframes island-in { from { opacity: 0; transform: translateY(-14px) scale(.98); } }
+/* cursor-following light on the border */
+.island::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: radial-gradient(260px circle at var(--gx, 50%) var(--gy, -40px), rgba(255, 255, 255, .55), transparent 60%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .35s;
+}
+.island:hover::before { opacity: 1; }
+.island.scrolled { height: 50px; width: min(900px, 100%); background: rgba(14, 14, 14, .82); border-color: rgba(255, 255, 255, .1); }
+
+.island .brand { justify-self: start; gap: 9px; font-size: 15px; }
+.island .brand svg { width: 22px; height: 22px; transition: transform .5s var(--ease-out); }
+.island .brand:hover svg { transform: rotate(-8deg) scale(1.06); }
+
+.island-links { position: relative; display: flex; gap: 2px; padding: 4px; border-radius: 11px; }
+.island-links a { position: relative; z-index: 1; padding: 7px 14px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: var(--mute); transition: color .25s; white-space: nowrap; }
+.island-links a:hover, .island-links a.on { color: var(--ink); background: transparent; }
+.island-links .hl {
+  position: absolute; z-index: 0; top: 4px; height: calc(100% - 8px); left: 0; width: 0; border-radius: 8px;
+  background: rgba(255, 255, 255, .07); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(255, 255, 255, .05);
+  transition: transform .45s var(--ease-out), width .45s var(--ease-out), opacity .25s; opacity: 0;
+}
+.island-links .hl.show { opacity: 1; }
+
+.island-r { justify-self: end; display: flex; align-items: center; gap: 6px; }
+.ib {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px;
+  border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 500;
+  transition: background .2s, color .2s, border-color .2s, transform .15s;
+}
+.ib:hover { background: rgba(255, 255, 255, .06); color: var(--ink); }
+.ib:active { transform: scale(.97); }
+.ib.icon { width: 36px; padding: 0; }
+.ib.mcp { border-color: rgba(255, 255, 255, .08); font-size: 12px; letter-spacing: .02em; }
+.ib.cta { background: #ededed; color: #0a0a0a; font-weight: 600; padding: 0 8px 0 14px; }
+.ib.cta:hover { background: #fff; color: #0a0a0a; box-shadow: 0 0 0 4px rgba(255, 255, 255, .07), 0 6px 24px -6px rgba(255, 255, 255, .35); }
+.ib.cta kbd { font: 500 11px var(--mono); min-width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; background: rgba(0, 0, 0, .08); color: #555; }
+.ib .tip {
+  position: absolute; top: calc(100% + 12px); right: 0; display: grid; gap: 4px; min-width: 260px; padding: 12px 14px; text-align: left;
+  border-radius: 12px; background: rgba(20, 20, 20, .96); border: 1px solid var(--line-2); box-shadow: 0 20px 50px -12px rgba(0, 0, 0, .9);
+  font-size: 12px; letter-spacing: 0; color: var(--ink); opacity: 0; transform: translateY(-4px); pointer-events: none; transition: .25s var(--ease-out);
+}
+.ib .tip code { font-size: 12px; color: var(--ink); word-break: break-all; }
+.ib.mcp:hover .tip, .ib.mcp:focus-visible .tip { opacity: 1; transform: none; }
+.burger { display: none; flex-direction: column; gap: 5px; }
+.burger span { width: 16px; height: 1.5px; border-radius: 2px; background: currentColor; transition: transform .35s var(--ease-out); }
+.island.open .burger span:first-child { transform: translateY(3.25px) rotate(45deg); }
+.island.open .burger span:last-child { transform: translateY(-3.25px) rotate(-45deg); }
+.island-menu { display: none; }
+
+@media (max-width: 860px) {
+  .island { grid-template-columns: 1fr auto; padding: 0 6px 0 14px; }
+  .island-links, .ib.mcp, .island-r > .ib.icon:not(.burger) { display: none; }
+  .ib.cta kbd { display: none; }
+  .burger { display: inline-flex; }
+  .island.open { height: auto; border-radius: 18px; padding-bottom: 8px; background: rgba(14, 14, 14, .94); }
+  .island-menu { grid-column: 1 / -1; display: grid; gap: 2px; max-height: 0; overflow: hidden; opacity: 0; transition: max-height .45s var(--ease-out), opacity .3s; }
+  .island.open .island-menu { max-height: 260px; opacity: 1; padding: 4px 0 2px; }
+  .island-menu a { padding: 12px 10px; border-radius: 10px; color: var(--ink-2); font-size: 15px; }
+  .island-menu a:hover { background: rgba(255, 255, 255, .05); color: var(--ink); }
+  .island { height: 54px; }
+  .island.open { height: auto; grid-template-rows: 52px auto; }
+  .island-menu { display: none; }
+  .island.open .island-menu { display: grid; animation: menu-in .35s var(--ease-out); }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(-6px); } }
+}
