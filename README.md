@@ -181,7 +181,7 @@ Connections are tagged by phase, which separates *phones home at startup* (high)
 
 ## Flags
 
-Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critical flag; **high** ≥ 40; **medium** ≥ 15; **low** below 15. Verdicts: low → `safe_to_connect`, medium → `use_with_limits`, high/critical → `avoid`. **`avoid` also requires at least one critical or high flag**: missing data alone can make a server `use_with_limits`, never `avoid`.
+Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critical flag; **high** ≥ 40; **medium** ≥ 15; **low** below 15. Verdicts: low → `safe_to_connect`, medium → `use_with_limits`, high/critical → `avoid`. **`avoid` also requires at least one critical or high flag**: missing data alone can make a server `use_with_limits`, never `avoid`. **A high-severity behaviour seen in the sandbox** (`network_on_startup`, `persistence_write`, `output_injection`) forces at least level high, so it always means `avoid`; high flags found only by reading tool text still count by points.
 
 | Flag | Severity | Points | Fires when |
 |---|---|---|---|
