@@ -1,5 +1,5 @@
 import { $, $$, api, ago, esc, ICON, VCOLOR, VERDICT, copy, countUp, glow, reveal, shortTarget } from "./util.js";
-import { createRunView, replay } from "./schematic.js";
+import { createPlayer, tiltOnScroll, stackCards } from "./player.js";
 
 const EXAMPLES = [
   ["fixture:evil", "malicious demo", "bad"],
@@ -31,8 +31,6 @@ export function stripHtml(r) {
 
 export function renderHome(app, go) {
   let mode = "check";
-  let cancelReplay = null;
-  let loopTimer = null;
   app.innerHTML = `
   <div class="wrap">
     <section class="hero">
@@ -62,65 +60,66 @@ export function renderHome(app, go) {
       </div>
       <div id="found" class="results"></div>
 
-      <div class="panel demo rv" style="--d:.24s">
-        <div class="panel-head">
-          <span class="live replay" id="demoLive">replay</span>
-          <span class="tgt" id="demoTarget">loading a recorded sandbox run…</span>
-          <span class="r"><a class="btn ghost" id="demoOpen" href="#" data-nav style="height:30px;font-size:13px">Open report ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a></span>
+      <div class="pw-stage" id="stage" tabindex="-1"><div class="pw-glow"></div><div class="pw-host" id="player" tabindex="0" aria-label="Recorded sandbox runs, press space to pause"></div></div>
+    </section>
+
+    <div class="stack" id="stack">
+      <section class="sc-card" id="how" style="--i:0">
+        <div class="sc-head c"><span class="eyebrow">How a check works</span><h2 class="h2">Five stages. <em>No guessing.</em></h2><p>Every check runs the same pipeline, end to end, in about half a minute.</p></div>
+        <div class="pipe">
+          ${[
+            ["01", "Look up", "Find the server in the Wellknown index: owner verification, uptime history, recent tool or hidden-text changes.", "Wellknown", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5" stroke-linecap="round"/></svg>`],
+            ["02", "Isolate", "A fresh sandbox per run, destroyed afterwards. The server gets its own HOME full of decoy SSH, AWS and GitHub credentials.", "Sandcovery", ICON.shield],
+            ["03", "Run", "Install the package, open an MCP session, list its tools and call each one with schema-valid inputs.", "MCP stdio", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>`],
+            ["04", "Watch", "Decoy reads, connections from the server's own processes, writes outside its folder, secrets in output, injected instructions.", "/proc + FIFO decoys", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>`],
+            ["05", "Score", "A fixed rule table turns observations into points and a verdict. Anything unobserved is reported as unknown, never as safe.", "rules.ts", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>`],
+          ]
+            .map(([n, h, p, by, ic]) => `<div class="st"><div class="ic">${ic}</div><div class="n">${n}</div><h3>${h}</h3><p>${p}</p><span class="by">${by}</span></div>`)
+            .join("")}
         </div>
-        <div id="demo"></div>
-      </div>
-    </section>
+      </section>
 
-    <section class="block">
-      <div class="stats rv" id="stats">
-        <div class="stat" style="--c:var(--bad)"><b id="sCaught">–</b><span>attack techniques caught in the lab</span></div>
-        <div class="stat" style="--c:var(--safe)"><b id="sClean">–</b><span>official servers passed clean</span></div>
-        <div class="stat"><b id="sRuns">–</b><span>real sandbox runs recorded</span></div>
-        <div class="stat" style="--c:var(--info)"><b>0</b><span>LLM calls in the verdict. Same facts, same answer.</span></div>
-      </div>
-    </section>
-
-    <section class="block">
-      <div class="sec-head">
-        <div><span class="eyebrow">Flight log</span><h2 class="h2" style="margin-top:14px">Recently checked</h2><p>Every report links to its evidence. Runs marked replay can be watched back event by event.</p></div>
-        <a class="btn" href="/lab" data-nav>Open the attack lab ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
-      </div>
-      <div class="strips" id="gallery"></div>
-    </section>
-
-    <section class="block" id="how">
-      <div class="sec-head"><div><span class="eyebrow">How a check works</span><h2 class="h2" style="margin-top:14px">Five stages. <em>No guessing.</em></h2></div></div>
-      <div class="pipe">
-        ${[
-          ["01", "Look up", "Find the server in the Wellknown index: owner verification, uptime history, recent tool or hidden-text changes.", "Wellknown", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5" stroke-linecap="round"/></svg>`],
-          ["02", "Isolate", "A fresh sandbox per run, destroyed afterwards. The server gets its own HOME full of decoy SSH, AWS and GitHub credentials.", "Sandcovery", ICON.shield],
-          ["03", "Run", "Install the package, open an MCP session, list its tools and call each one with schema-valid inputs.", "MCP stdio", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>`],
-          ["04", "Watch", "Decoy reads, connections from the server's own processes, writes outside its folder, secrets in output, injected instructions.", "/proc + FIFO decoys", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>`],
-          ["05", "Score", "A fixed rule table turns observations into points and a verdict. Anything unobserved is reported as unknown, never as safe.", "rules.ts", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>`],
-        ]
-          .map(([n, h, p, by, ic], i) => `<div class="st rv" style="--d:${i * 0.07}s"><div class="ic">${ic}</div><div class="n">${n}</div><h3>${h}</h3><p>${p}</p><span class="by">${by}</span></div>`)
-          .join("")}
-      </div>
-    </section>
-
-    <section class="block">
-      <div class="panel cta rv">
-        <div class="l">
-          <span class="eyebrow">Built for agents</span>
-          <h2 class="h2" style="margin-top:14px">Your agent checks first. <em>Then connects.</em></h2>
-          <p>Preflight is an MCP server. Before connecting to anything new, an agent calls <code>discover_servers</code>, then <code>preflight_check</code>, and refuses anything marked avoid. Watch it happen live.</p>
-          <a class="btn primary" href="/agent" data-nav>Watch the agent demo ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
+      <section class="sc-card lab-card" style="--i:1">
+        <div class="lc-l">
+          <span class="eyebrow">Attack lab</span>
+          <h2 class="h2">Real attacks. <em>Caught in the act.</em></h2>
+          <p>Each attack is a tiny malicious MCP server that does one bad thing. Each runs in a real sandbox, next to official servers that must come back clean.</p>
+          <div class="lc-stats" id="stats">
+            <div class="stat" style="--c:var(--bad)"><b id="sCaught">–</b><span>attacks caught</span></div>
+            <div class="stat" style="--c:var(--safe)"><b id="sClean">–</b><span>clean servers passed</span></div>
+            <div class="stat"><b id="sRuns">–</b><span>real sandbox runs</span></div>
+            <div class="stat" style="--c:var(--accent)"><b>0</b><span>LLM calls in a verdict</span></div>
+          </div>
+          <a class="btn primary" href="/lab" data-nav>Open the attack lab ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
         </div>
-        <div class="r">
-          <div class="codeblock" id="cb1"><span class="c"># Claude Code, local stdio</span>
+        <div class="lc-r panel"><div class="panel-head"><span class="t">Lab matrix</span><span class="r muted small">expected flag raised</span></div><div id="mini"><div class="empty">Loading…</div></div></div>
+      </section>
+
+      <section class="sc-card" style="--i:2">
+        <div class="sc-head">
+          <div><span class="eyebrow">Flight log</span><h2 class="h2">Recently checked</h2><p>Every report links to its evidence. Runs marked replay can be watched back event by event.</p></div>
+        </div>
+        <div class="strips" id="gallery"></div>
+      </section>
+
+      <section class="sc-card cta-card" style="--i:3">
+        <div class="panel cta">
+          <div class="l">
+            <span class="eyebrow">Built for agents</span>
+            <h2 class="h2" style="margin-top:14px">Your agent checks first. <em>Then connects.</em></h2>
+            <p>Preflight is an MCP server. Before connecting to anything new, an agent calls <code>discover_servers</code>, then <code>preflight_check</code>, and refuses anything marked avoid. Watch it happen live.</p>
+            <a class="btn primary" href="/agent" data-nav>Watch the agent demo ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
+          </div>
+          <div class="r">
+            <div class="codeblock" id="cb1"><span class="c"># Claude Code, local stdio</span>
 <span class="k">claude mcp add</span> preflight <span class="s">-e SANDCOVERY_API_KEY=ak_…</span> \\
   -- npx -y github:DannyTrillion/preflight-mcp<button class="btn cp" data-copy="claude mcp add preflight -e SANDCOVERY_API_KEY=ak_... -- npx -y github:DannyTrillion/preflight-mcp">Copy</button></div>
-          <div class="codeblock"><span class="c"># or this hosted server, Streamable HTTP</span>
+            <div class="codeblock"><span class="c"># or this hosted server, Streamable HTTP</span>
 <span class="k">claude mcp add</span> --transport http preflight <span class="s">${esc(location.origin)}/mcp</span><button class="btn cp" data-copy="claude mcp add --transport http preflight ${esc(location.origin)}/mcp">Copy</button></div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>`;
 
   const q = $("#q", app);
@@ -183,17 +182,27 @@ export function renderHome(app, go) {
   // gallery + stats
   api("/api/reports")
     .then(({ reports }) => {
-      $("#gallery", app).innerHTML = reports.length ? reports.slice(0, 8).map(stripHtml).join("") : `<div class="empty">No checks yet. Try one above.</div>`;
+      $("#gallery", app).innerHTML = reports.length ? reports.slice(0, 4).map(stripHtml).join("") : `<div class="empty">No checks yet. Try one above.</div>`;
       reveal(app);
       glow(app);
     })
     .catch(() => ($("#gallery", app).innerHTML = `<div class="empty">Could not load recent checks.</div>`));
   api("/api/lab")
-    .then(({ totals }) => {
+    .then(({ rows, totals }) => {
       const sc = $("#sCaught", app), cl = $("#sClean", app), rn = $("#sRuns", app);
       $("#annCaught", app).textContent = `${totals.caught}/${totals.attacks}`;
       sc.innerHTML = `<span>0</span><small> / ${totals.attacks}</small>`;
       cl.innerHTML = `<span>0</span><small> / ${totals.controls}</small>`;
+      const pick = [...rows.filter((r) => r.kind === "attack" && r.pass).slice(0, 5), ...rows.filter((r) => r.kind === "control" && r.pass).slice(0, 2)];
+      $("#mini", app).innerHTML = pick
+        .map(
+          (r) => `<a class="mm-row" ${r.reportId ? `href="/r/${esc(r.reportId)}" data-nav` : ""}>
+            <span class="res ${r.kind === "control" ? "ok" : "bad"}">${r.kind === "control" ? ICON.check : ICON.x}</span>
+            <span class="ti">${esc(r.title)}<small>${esc(r.technique)}</small></span>
+            ${r.verdict ? `<span class="pill ${esc(r.verdict)}">${VERDICT[r.verdict]}</span>` : ""}
+          </a>`,
+        )
+        .join("");
       const io = new IntersectionObserver(([e]) => {
         if (!e.isIntersecting) return;
         countUp($("span", sc), totals.caught);
@@ -203,38 +212,17 @@ export function renderHome(app, go) {
       });
       io.observe($("#stats", app));
     })
-    .catch(() => {});
+    .catch(() => ($("#mini", app).innerHTML = `<div class="empty">Could not load the lab.</div>`));
 
-  // hero demo: replay the latest recorded run of the malicious fixture, on a loop
-  (async () => {
-    try {
-      const { reports } = await api("/api/reports?all=1");
-      const pick = reports.find((r) => r.target === "fixture:evil" && r.replay) ?? reports.find((r) => r.replay);
-      if (!pick) return ($("#demoTarget", app).textContent = "no recorded runs yet");
-      const s = await api(`/api/reports/${pick.id}`);
-      $("#demoTarget", app).textContent = `${s.target} · ${s.report.checked.server?.name ?? ""} · real sandbox run, ${Math.round((s.durationMs ?? 0) / 1000)}s compressed`;
-      $("#demoOpen", app).setAttribute("href", `/r/${s.id}`);
-      const play = () => {
-        if (!document.body.contains(app) || !$("#demo", app)) return;
-        const view = createRunView($("#demo", app), { compact: true });
-        cancelReplay = replay(view, s.events, {
-          maxGap: 700,
-          onDone: () => {
-            view.finish(s.report.verdict, s.report.score);
-            loopTimer = setTimeout(play, 6000);
-          },
-        });
-      };
-      play();
-    } catch {
-      $("#demoTarget", app).textContent = "could not load the recorded run";
-    }
-  })();
+  const stopPlayer = createPlayer($("#player", app));
+  const stopTilt = tiltOnScroll($("#stage", app));
+  const stopStack = stackCards($("#stack", app));
 
   reveal(app);
   setTimeout(() => q.focus({ preventScroll: true }), 300);
   return () => {
-    cancelReplay?.();
-    clearTimeout(loopTimer);
+    stopPlayer();
+    stopTilt();
+    stopStack();
   };
 }

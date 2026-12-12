@@ -250,6 +250,7 @@ export function createSchematic(host) {
       stText.setAttribute("fill", c);
       stSc.setAttribute("fill", c);
       stText.textContent = VERDICT[verdict].toUpperCase();
+      stText.style.fontSize = VERDICT[verdict].length > 8 ? "24px" : "";
       stSc.textContent = `RISK ${score} / 100`;
       stamp.classList.remove("show");
       void stamp.getBBox();
