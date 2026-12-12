@@ -36,13 +36,11 @@ export function renderHome(app, go) {
   app.innerHTML = `
   <div class="wrap">
     <section class="hero">
-      <div class="hero-top">
-        <div>
-          <span class="eyebrow rv">MCP security · before you connect</span>
-          <h1 class="display rv" style="--d:.06s">Check every MCP server. <em>Before your agent trusts it.</em></h1>
-          <p class="lede rv" style="--d:.12s">Preflight runs an MCP server in a disposable <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> sandbox baited with decoy credentials, watches every file it opens and every connection it makes, reads its tools for hidden instructions, checks its <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> record, and hands back a verdict with evidence.</p>
-        </div>
-        <div class="console rv" style="--d:.18s">
+      <div class="hero-c">
+        <a class="announce rv" href="/lab" data-nav><span class="new">New</span><span>Attack lab: <b id="annCaught">10/10</b> techniques caught in real sandboxes</span>${ICON.arrow.replace("<svg", '<svg width="13" height="13"')}</a>
+        <h1 class="display rv" style="--d:.06s">Check every MCP server.<br><em>Before your agent trusts it.</em></h1>
+        <p class="lede rv" style="--d:.12s">Preflight runs an MCP server in a disposable <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> sandbox baited with decoy credentials, watches every file it opens and every connection it makes, reads its tools for hidden instructions, checks its <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> record, and hands back a verdict with evidence.</p>
+        <div class="console spot rv" style="--d:.18s">
           <div class="console-in">
             <div class="tabs" role="tablist">
               <button class="on" data-mode="check" role="tab">Check a server</button>
@@ -60,6 +58,7 @@ export function renderHome(app, go) {
             <div class="err-line" id="err" hidden></div>
           </div>
         </div>
+        <div class="hero-sub rv" style="--d:.24s"><span><i class="ok"></i>Deterministic rules, no LLM</span><span><i class="ok"></i>Fresh sandbox per run</span><span><i class="ok"></i>Works as an MCP server</span></div>
       </div>
       <div id="found" class="results"></div>
 
@@ -192,6 +191,7 @@ export function renderHome(app, go) {
   api("/api/lab")
     .then(({ totals }) => {
       const sc = $("#sCaught", app), cl = $("#sClean", app), rn = $("#sRuns", app);
+      $("#annCaught", app).textContent = `${totals.caught}/${totals.attacks}`;
       sc.innerHTML = `<span>0</span><small> / ${totals.attacks}</small>`;
       cl.innerHTML = `<span>0</span><small> / ${totals.controls}</small>`;
       const io = new IntersectionObserver(([e]) => {

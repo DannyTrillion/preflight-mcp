@@ -70,6 +70,20 @@ island.addEventListener("pointermove", (e) => {
   island.style.setProperty("--gy", `${e.clientY - r.top}px`);
 });
 
+// The same border light on every card under the pointer.
+const CARDS = ".spot, .panel, .strip, .pipe .st, .inst, .flag, .scn, .res-row, .stat";
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    const c = e.target.closest?.(CARDS);
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty("--gx", `${e.clientX - r.left}px`);
+    c.style.setProperty("--gy", `${e.clientY - r.top}px`);
+  },
+  { passive: true },
+);
+
 // Compact once the page scrolls.
 const onScroll = () => island.classList.toggle("scrolled", window.scrollY > 24);
 window.addEventListener("scroll", onScroll, { passive: true });
