@@ -10,6 +10,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 BOX=${BOX:-preflight}
+# BoxLite credentials may live in .env.boxlite (gitignored, never copied into the box).
+[ -f .env.boxlite ] && set -a && . ./.env.boxlite && set +a
 : "${BOXLITE_API_KEY:?set BOXLITE_API_KEY}"
 export BOXLITE_REST_URL=${BOXLITE_REST_URL:-https://api.boxlite.ai}
 [ -f .env ] || { echo "missing .env with SANDCOVERY_API_KEY" >&2; exit 1; }
