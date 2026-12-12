@@ -2,6 +2,8 @@
 
 **Check an MCP server in a disposable sandbox before your agent connects to it.**
 
+**Live demo:** https://3000-d-6d6e6938463032744e634341.proxy.boxlite.ai (hosted on BoxLite Cloud; MCP endpoint at `/mcp`)
+
 Agents increasingly install MCP servers they found minutes ago. A tool description can carry hidden instructions, a package can read `~/.ssh` on startup, and a tool result can tell the agent to ignore its user. Registries can tell you a remote server is up, but for the thousands of servers shipped as npm packages there is nothing to check remotely. [Wellknown](https://wellknown.network), the live index of agents and MCP servers, says so itself: *"Distributed as a package to run locally; no network endpoint to check."*
 
 Preflight closes that gap. It is an MCP server (and CLI) that:

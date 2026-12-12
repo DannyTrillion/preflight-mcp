@@ -27,15 +27,15 @@ if [ "${1:-}" != "update" ]; then
   boxlite start "$BOX"
 fi
 
-boxlite cp "$TGZ" "$BOX:/tmp/preflight.tgz"
-boxlite cp .env "$BOX:/tmp/preflight.env"
+boxlite cp "$TGZ" "$BOX:/workspace/preflight.tgz"
+boxlite cp .env "$BOX:/workspace/preflight.env"
 boxlite exec "$BOX" -- sh -c '
   set -e
   mkdir -p /app/data/reports
   rm -rf /app/src /app/web /app/dist
-  tar xzf /tmp/preflight.tgz -C /app
-  mv /tmp/preflight.env /app/.env && chmod 600 /app/.env
-  rm /tmp/preflight.tgz
+  tar xzf /workspace/preflight.tgz -C /app
+  mv /workspace/preflight.env /app/.env && chmod 600 /app/.env
+  rm /workspace/preflight.tgz
   cd /app && npm ci --no-audit --no-fund && npm run build
   cp scripts/boot.sh /app/boot.sh
   pkill -f "dist/src/index.js --http" || true
