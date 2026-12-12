@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { localhostHostValidation, localhostOriginValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import { buildServer, VERSION } from "./server.js";
+import { handleWeb } from "./web.js";
 
 const http = process.argv.includes("--http");
 
@@ -31,7 +32,14 @@ if (!http) {
       return;
     }
     if (!req.url?.startsWith("/mcp")) {
-      res.writeHead(404).end("Preflight MCP server: POST /mcp");
+      handleWeb(req, res)
+        .then((handled) => {
+          if (!handled) res.writeHead(404).end("not found");
+        })
+        .catch((e) => {
+          if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: (e as Error).message }));
+        });
       return;
     }
     if (loopback && (!validateHost(req, res) || !validateOrigin(req, res))) return;

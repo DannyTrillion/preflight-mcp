@@ -73,13 +73,15 @@ export function score(facts: Facts): Report {
   };
 }
 
+const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 function summarize(verdict: Verdict, flags: Flag[]): string {
   const serious = flags.filter((f) => f.severity === "critical" || f.severity === "high");
   const unknown = flags.filter((f) => f.severity === "unknown");
   const head =
     verdict === "avoid" ? "Do not connect." : verdict === "use_with_limits" ? "Usable with limits." : "Nothing suspicious observed.";
   const parts = [head];
-  if (serious.length) parts.push(`Found: ${serious.map((f) => f.title.toLowerCase()).join("; ")}.`);
-  if (unknown.length) parts.push(`Not verified: ${unknown.map((f) => f.title.toLowerCase()).join("; ")}.`);
+  if (serious.length) parts.push(`Found: ${serious.map((f) => lc(f.title)).join("; ")}.`);
+  if (unknown.length) parts.push(`Not verified: ${unknown.map((f) => lc(f.title)).join("; ")}.`);
   return parts.join(" ");
 }

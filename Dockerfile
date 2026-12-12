@@ -1,4 +1,4 @@
-# Preflight MCP server. Serves Streamable HTTP on :3000/mcp (health: /health).
+# Preflight: web UI on :3000/, MCP (Streamable HTTP) on :3000/mcp, health on /health.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
@@ -14,6 +14,8 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY probe ./probe
 COPY fixtures/servers ./fixtures/servers
+COPY web ./web
+COPY data/seed ./data/seed
 USER node
 EXPOSE 3000
 HEALTHCHECK CMD wget -qO- http://127.0.0.1:3000/health || exit 1

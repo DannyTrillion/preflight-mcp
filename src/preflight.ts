@@ -6,7 +6,7 @@ import { splitPackageSpec } from "./rules.js";
 import { FIXTURE_DIR, runInSandbox, runLocal, runRemote, type SandboxTarget } from "./runners.js";
 import * as sc from "./sandcovery.js";
 import { score } from "./score.js";
-import type { Facts, Report, Target } from "./types.js";
+import type { Emit, Facts, Report, Target } from "./types.js";
 import { findRecordId, loadRegistryFacts } from "./wellknown.js";
 
 export type Backend = "auto" | "sandcovery" | "local" | "none";
@@ -37,12 +37,19 @@ export interface PreflightOptions {
   backend?: Backend;
   callTools?: boolean;
   log?: (m: string) => void;
+  /** Structured live progress (web UI). */
+  onEvent?: Emit;
   /** Override the clock, for reproducible tests. */
   now?: () => Date;
 }
 
 export async function runPreflight(input: string, opts: PreflightOptions = {}): Promise<Report> {
   const log = opts.log ?? (() => {});
+  const emit: Emit = (ev) => {
+    opts.onEvent?.(ev);
+    if (ev.type === "step" && ev.detail) log(`${ev.step}: ${ev.detail}`);
+    if (ev.type === "probe") log(`  ${ev.event.type} ${JSON.stringify({ ...ev.event, type: undefined, at: undefined })}`);
+  };
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
   const target = parseTarget(input);
   const facts: Facts = { target, fetchedAt };
@@ -50,14 +57,17 @@ export async function runPreflight(input: string, opts: PreflightOptions = {}): 
   const callTools = opts.callTools ?? true;
 
   // 1. Wellknown
+  if (target.kind === "file") emit({ type: "step", step: "lookup", status: "skipped", detail: "bundled fixture, not listed" });
   if (target.kind !== "file") {
     try {
-      log("looking up Wellknown");
+      emit({ type: "step", step: "lookup", status: "running", detail: "searching the Wellknown index" });
       const id = await findRecordId(target);
       facts.registry = id ? await loadRegistryFacts(id, fetchedAt) : { found: false, source: "https://wellknown.network/api/v1/search" };
+      emit({ type: "step", step: "lookup", status: "done", detail: facts.registry.found ? `${facts.registry.handle} · ${facts.registry.status}` : "no Wellknown record" });
     } catch (e) {
       if (target.kind === "wellknown" && e instanceof UpstreamError && e.status === 404) throw new Error(`No Wellknown record named "${target.ref}".`);
       facts.registry = { found: false, source: `Wellknown lookup failed: ${(e as Error).message}` };
+      emit({ type: "step", step: "lookup", status: "failed", detail: (e as Error).message });
     }
   }
 
@@ -79,25 +89,32 @@ export async function runPreflight(input: string, opts: PreflightOptions = {}): 
   if (runTarget && backend !== "none") {
     try {
       if (runTarget.kind === "remote") {
-        log(`handshaking with ${runTarget.url}`);
+        emit({ type: "step", step: "handshake", status: "running", detail: runTarget.url });
         facts.behaviour = { mode: "remote", probe: await runRemote(runTarget.url) };
+        const hs = facts.behaviour.probe.handshake;
+        emit({ type: "step", step: "handshake", status: hs.ok ? "done" : "failed", detail: hs.ok ? `${facts.behaviour.probe.tools?.length ?? 0} tools listed` : hs.error });
         facts.behaviourSkipped = "Remote servers run on someone else's machine; Preflight lists their tools but cannot observe files, network or secrets.";
       } else if (backend === "local" || (backend === "auto" && runTarget.kind === "file" && !sc.available())) {
         if (runTarget.kind !== "file") throw new Error("The local runner only runs bundled fixtures. Set SANDCOVERY_API_KEY to check real packages.");
-        log("running fixture locally (development mode)");
-        facts.behaviour = { mode: "local-dev", probe: await runLocal(runTarget.path, callTools) };
+        emit({ type: "step", step: "probe", status: "running", detail: "running bundled fixture locally (development mode)" });
+        facts.behaviour = { mode: "local-dev", probe: await runLocal(runTarget.path, callTools, emit) };
+        emit({ type: "step", step: "probe", status: "done" });
       } else if (sc.available()) {
-        const run = await runInSandbox(runTarget, callTools, log);
+        const run = await runInSandbox(runTarget, callTools, emit);
         facts.behaviour = { mode: "sandbox", sandboxId: run.sandboxId, provider: run.provider, probe: run.probe, install: run.install };
       } else {
         facts.behaviourSkipped = "SANDCOVERY_API_KEY is not set, so the server was not run in a sandbox.";
       }
     } catch (e) {
       facts.behaviourSkipped = `Sandbox run failed: ${(e as Error).message}`;
+      emit({ type: "step", step: "probe", status: "failed", detail: (e as Error).message });
     }
   } else if (backend === "none") {
     facts.behaviourSkipped = "Behaviour check disabled for this run.";
   }
 
-  return score(facts);
+  emit({ type: "step", step: "score", status: "running" });
+  const report = score(facts);
+  emit({ type: "step", step: "score", status: "done", detail: `${report.verdict} · ${report.score}/100` });
+  return report;
 }

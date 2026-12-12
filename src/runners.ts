@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, SSEClientTransport, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import * as sc from "./sandcovery.js";
-import type { ProbeResult } from "./types.js";
+import type { Emit, ProbeResult } from "./types.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`) ? "../.." : "..");
 export const PROBE_PATH = path.join(ROOT, "probe", "probe.mjs");
@@ -18,6 +18,14 @@ export const FIXTURE_DIR = path.join(ROOT, "fixtures", "servers");
 
 const BEGIN = "PREFLIGHT_RESULT_BEGIN";
 const END = "PREFLIGHT_RESULT_END";
+
+/** Turns the probe's "PFEVENT {...}" stderr lines into live events. */
+export function forwardProbeLine(line: string, emit: Emit) {
+  if (!line.startsWith("PFEVENT ")) return;
+  try {
+    emit({ type: "probe", event: JSON.parse(line.slice(8)) });
+  } catch {}
+}
 
 export function parseProbeOutput(stdout: string): ProbeResult {
   const a = stdout.lastIndexOf(BEGIN);
@@ -37,7 +45,7 @@ export interface ProbeConfig {
 }
 
 // ---------------- local (fixtures only) ----------------
-export async function runLocal(fixtureFile: string, callTools = true): Promise<ProbeResult> {
+export async function runLocal(fixtureFile: string, callTools = true, emit: Emit = () => {}): Promise<ProbeResult> {
   const resolved = path.resolve(fixtureFile);
   if (path.dirname(resolved) !== FIXTURE_DIR) {
     throw new Error("The local runner only runs Preflight's bundled fixture servers. Use the Sandcovery sandbox for anything else.");
@@ -53,6 +61,15 @@ export async function runLocal(fixtureFile: string, callTools = true): Promise<P
       });
       let buf = "";
       child.stdout.on("data", (d) => (buf += d));
+      let err = "";
+      child.stderr.on("data", (d) => {
+        err += d;
+        let nl: number;
+        while ((nl = err.indexOf("\n")) >= 0) {
+          forwardProbeLine(err.slice(0, nl), emit);
+          err = err.slice(nl + 1);
+        }
+      });
       child.on("error", reject);
       child.on("exit", () => resolve(buf));
       setTimeout(() => child.kill("SIGKILL"), 120_000).unref();
@@ -100,11 +117,11 @@ export interface SandboxRun {
   install?: { version?: string; installScripts: string[]; log: string };
 }
 
-export async function runInSandbox(target: SandboxTarget, callTools = true, log: (m: string) => void = () => {}): Promise<SandboxRun> {
-  log("creating Sandcovery sandbox");
+export async function runInSandbox(target: SandboxTarget, callTools = true, emit: Emit = () => {}): Promise<SandboxRun> {
+  emit({ type: "step", step: "sandbox", status: "running", detail: "creating Sandcovery sandbox" });
   const box = await sc.createSandbox({ ttlSeconds: Number(process.env.SANDCOVERY_TTL_SECONDS ?? 600) });
   const provider = typeof box.provider === "string" ? box.provider : (box.provider as { name?: string } | undefined)?.name;
-  log(`sandbox ${box.id}${provider ? ` on ${provider}` : ""}`);
+  emit({ type: "step", step: "sandbox", status: "running", detail: `${box.id}${provider ? ` on ${provider}` : ""}, preparing Node.js` });
   try {
     await sc.exec(box.id, `mkdir -p ${WORK}`, { timeoutSeconds: 30 });
     const nodeRes = await sc.exec(box.id, ENSURE_NODE, { timeoutSeconds: 180 });
@@ -116,15 +133,18 @@ export async function runInSandbox(target: SandboxTarget, callTools = true, log:
     await sc.exec(box.id, `mkdir -p ${HOME_DIR}`, { timeoutSeconds: 30 });
     const env = { PATH: `${nodeDir}:/usr/local/bin:/usr/bin:/bin`, HOME: HOME_DIR };
     await sc.writeFile(box.id, `${DIR}/probe.mjs`, fs.readFileSync(PROBE_PATH));
+    emit({ type: "step", step: "sandbox", status: "done", detail: `${box.id}${provider ? ` on ${provider}` : ""}` });
 
     let cfg: ProbeConfig;
     let install: SandboxRun["install"];
     if (target.kind === "file") {
+      emit({ type: "step", step: "install", status: "running", detail: `uploading ${path.basename(target.path)}` });
       await sc.writeFile(box.id, `${WORK}/server.mjs`, fs.readFileSync(target.path));
+      emit({ type: "step", step: "install", status: "done", detail: path.basename(target.path) });
       cfg = { command: node, args: [`${WORK}/server.mjs`], cwd: WORK, env: { PREFLIGHT_FIXTURE_SAFE_HOME: "1" }, callTools };
     } else {
       const spec = target.version ? `${target.name}@${target.version}` : target.name;
-      log(`npm install ${spec}`);
+      emit({ type: "step", step: "install", status: "running", detail: `npm install ${spec}` });
       const inst = await sc.exec(box.id, `npm init -y >/dev/null 2>&1; npm install --no-audit --no-fund --loglevel=error ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env, timeoutSeconds: 240 });
       const info = await sc.exec(box.id, `${node} -e ${shellQuote(PKG_INFO(target.name))}`, { cwd: WORK, env, timeoutSeconds: 30 });
       if (info.exit_code !== 0) throw new Error(`npm install of ${spec} failed: ${(inst.stdout + inst.stderr).slice(-600)}`);
@@ -132,18 +152,23 @@ export async function runInSandbox(target: SandboxTarget, callTools = true, log:
       if (!pkg.bin) throw new Error(`${spec} has no "bin" or "main" entry, so there is no server to start`);
       install = { version: pkg.version, installScripts: pkg.installScripts, log: (inst.stdout + inst.stderr).slice(-1500) };
       cfg = { command: node, args: [pkg.bin], cwd: WORK, callTools };
+      emit({ type: "step", step: "install", status: "done", detail: `${target.name}@${pkg.version}${pkg.installScripts.length ? ` · ${pkg.installScripts.length} install script(s)` : ""}` });
     }
 
-    log("running probe");
-    const res = await sc.exec(box.id, `${node} ${DIR}/probe.mjs`, {
-      cwd: WORK,
-      env: { ...env, PREFLIGHT_PROBE_CONFIG: JSON.stringify(cfg) },
-      timeoutSeconds: 240,
-    });
-    return { sandboxId: box.id, provider, probe: parseProbeOutput(res.stdout), install };
+    emit({ type: "step", step: "probe", status: "running", detail: "starting the server with decoy credentials" });
+    const probeOpts = { cwd: WORK, env: { ...env, PREFLIGHT_PROBE_CONFIG: JSON.stringify(cfg) }, timeoutSeconds: 240 };
+    let res: sc.ExecResult;
+    try {
+      res = await sc.execStream(box.id, `${node} ${DIR}/probe.mjs`, probeOpts, (line) => forwardProbeLine(line, emit));
+    } catch {
+      // Streaming unavailable on this provider: run it once more without live events.
+      res = await sc.exec(box.id, `${node} ${DIR}/probe.mjs`, probeOpts);
+    }
+    const probe = parseProbeOutput(res.stdout);
+    emit({ type: "step", step: "probe", status: "done", detail: `${probe.tools?.length ?? 0} tools · ${probe.toolCalls?.length ?? 0} calls` });
+    return { sandboxId: box.id, provider, probe, install };
   } finally {
-    log("destroying sandbox");
-    await sc.destroySandbox(box.id);
+    void sc.destroySandbox(box.id);
   }
 }
 

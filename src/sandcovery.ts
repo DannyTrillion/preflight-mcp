@@ -73,3 +73,68 @@ export async function destroySandbox(id: string): Promise<void> {
     // TTL teardown is the backstop; Sandcovery destroys it at TTL even if this fails.
   });
 }
+
+/**
+ * Run a command and stream its output (server-sent events). Calls onStderrLine for each
+ * complete stderr line as it arrives, and resolves with the full result at `exit`.
+ */
+export async function execStream(
+  id: string,
+  command: string,
+  opts: { cwd?: string; env?: Record<string, string>; timeoutSeconds?: number },
+  onStderrLine: (line: string) => void,
+): Promise<ExecResult> {
+  const res = await fetch(`${BASE}/sandboxes/${id}/exec/stream`, {
+    method: "POST",
+    headers: { ...auth(), "content-type": "application/json", accept: "text/event-stream" },
+    body: JSON.stringify({ command, cwd: opts.cwd, env: opts.env, timeout_seconds: opts.timeoutSeconds }),
+    signal: AbortSignal.timeout(((opts.timeoutSeconds ?? 300) + 30) * 1000),
+  }).catch((e: Error & { cause?: { code?: string } }) => {
+    throw new UpstreamError("Sandcovery", null, `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ""}`);
+  });
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => "");
+    throw new UpstreamError("Sandcovery", res.status, `HTTP ${res.status}: ${text.slice(0, 300)}`);
+  }
+  let stdout = "";
+  let stderr = "";
+  let errLine = "";
+  let sse = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    sse += decoder.decode(chunk, { stream: true });
+    let sep: number;
+    while ((sep = sse.search(/\r?\n\r?\n/)) >= 0) {
+      const block = sse.slice(0, sep);
+      sse = sse.slice(sep).replace(/^\r?\n\r?\n/, "");
+      const data = block
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => l.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (!data) continue;
+      let ev: { type: string; data?: string; exit_code?: number; duration_ms?: number; message?: string };
+      try {
+        ev = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      if (ev.type === "stdout") stdout += ev.data ?? "";
+      else if (ev.type === "stderr") {
+        stderr += ev.data ?? "";
+        errLine += ev.data ?? "";
+        let nl: number;
+        while ((nl = errLine.indexOf("\n")) >= 0) {
+          onStderrLine(errLine.slice(0, nl));
+          errLine = errLine.slice(nl + 1);
+        }
+      } else if (ev.type === "exit") {
+        if (errLine) onStderrLine(errLine);
+        return { exit_code: ev.exit_code ?? -1, stdout, stderr, duration_ms: ev.duration_ms ?? 0 };
+      } else if (ev.type === "error") {
+        throw new UpstreamError("Sandcovery", null, `stream error: ${ev.message ?? data}`);
+      }
+    }
+  }
+  throw new UpstreamError("Sandcovery", null, "stream ended without an exit event");
+}

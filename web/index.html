@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preflight: check an MCP server before your agent connects</title>
+  <meta name="description" content="Preflight runs an MCP server in a disposable Sandcovery sandbox with decoy credentials, watches what it does, and returns a verdict with evidence.">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" data-nav>
+      <img src="/assets/favicon.svg" alt="" width="26" height="26">
+      <span>Preflight</span>
+    </a>
+    <nav>
+      <a href="#how" data-scroll>How it works</a>
+      <a href="#connect" data-scroll>Use with your agent</a>
+      <a href="https://github.com/DannyTrillion/preflight-mcp" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- HOME -->
+    <section id="home">
+      <div class="hero">
+        <p class="eyebrow">MCP security, before you connect</p>
+        <h1>Check an MCP server<br>before your agent trusts it.</h1>
+        <p class="lede">Preflight installs the server in a disposable <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> sandbox seeded with decoy credentials, watches what it actually does, reads its tools for hidden instructions, adds its <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> track record, and gives you a verdict with evidence.</p>
+      </div>
+
+      <div class="card search">
+        <div class="seg" role="tablist">
+          <button role="tab" class="on" data-mode="check" aria-selected="true">Check a server</button>
+          <button role="tab" data-mode="find" aria-selected="false">Find a server</button>
+        </div>
+        <form id="form" autocomplete="off">
+          <input id="q" name="q" spellcheck="false" aria-label="Server to check" placeholder="npm:@modelcontextprotocol/server-memory">
+          <button type="submit" id="go">Run preflight</button>
+        </form>
+        <div class="chips" id="chips">
+          <span>Try:</span>
+          <button data-target="fixture:evil">fixture:evil <em>malicious demo</em></button>
+          <button data-target="npm:@modelcontextprotocol/server-everything">server-everything</button>
+          <button data-target="npm:@modelcontextprotocol/server-memory">server-memory</button>
+          <button data-target="fixture:clean">fixture:clean</button>
+        </div>
+        <p class="hint" id="hint">An npm package, an <code>https://</code> MCP endpoint, or a Wellknown handle. Packages take 1-2 minutes: Preflight really installs and runs them.</p>
+        <p class="err" id="err" hidden></p>
+      </div>
+
+      <div id="discover" hidden>
+        <h2 class="sec">Servers on Wellknown</h2>
+        <ul class="results" id="results"></ul>
+      </div>
+
+      <h2 class="sec">Recently checked</h2>
+      <div class="gallery" id="gallery"><p class="muted">Loading…</p></div>
+
+      <section id="how" class="how">
+        <h2 class="sec">How a check works</h2>
+        <ol>
+          <li><b>Sandbox.</b> A fresh Sandcovery sandbox, destroyed after the run. The server gets its own HOME with decoy SSH keys, AWS and GitHub credentials, and decoy API keys in its environment.</li>
+          <li><b>Run.</b> Preflight installs the package, performs the MCP handshake, lists the tools and calls each one with schema-valid inputs.</li>
+          <li><b>Watch.</b> Every decoy file read, every outbound connection the server's own processes make (tagged by phase), every file written outside its folder, every decoy secret that shows up in output.</li>
+          <li><b>Read.</b> Tool names, descriptions and parameters are checked for prompt injection, hidden Unicode, instructions about other tools and requests for secrets.</li>
+          <li><b>Score.</b> A fixed rule table, no AI. The same observations always give the same verdict, and anything Preflight could not observe is reported as unknown, never as safe.</li>
+        </ol>
+      </section>
+
+      <section id="connect" class="connect">
+        <h2 class="sec">Use it from your agent</h2>
+        <p>Preflight is an MCP server. Your agent can call <code>discover_servers</code> and <code>preflight_check</code> itself before it connects to anything new.</p>
+        <pre><code>claude mcp add preflight -e SANDCOVERY_API_KEY=ak_... -- npx -y github:DannyTrillion/preflight-mcp</code></pre>
+        <p class="muted">Or point any MCP client at <code id="mcpurl">/mcp</code> on this host (Streamable HTTP).</p>
+      </section>
+    </section>
+
+    <!-- RUN -->
+    <section id="run" hidden>
+      <a class="back" href="/" data-nav>← New check</a>
+      <h1 class="runtitle">Preflight: <code id="runTarget"></code></h1>
+      <p class="muted" id="runStatus">Starting…</p>
+      <div class="runwrap">
+        <ol class="steps" id="steps">
+          <li data-step="lookup"><i></i><div><b>Wellknown lookup</b><span></span></div></li>
+          <li data-step="sandbox"><i></i><div><b>Sandcovery sandbox</b><span></span></div></li>
+          <li data-step="install"><i></i><div><b>Install</b><span></span></div></li>
+          <li data-step="probe"><i></i><div><b>Run and observe</b><span></span></div></li>
+          <li data-step="score"><i></i><div><b>Verdict</b><span></span></div></li>
+        </ol>
+        <div class="feed card">
+          <div class="feedhead"><span class="dot"></span> Live from the sandbox</div>
+          <ul id="feed"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- REPORT -->
+    <section id="report" hidden>
+      <a class="back" href="/" data-nav>← New check</a>
+      <div id="reportBody"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Preflight · built for Agent Stack 48 · isolation by <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> · discovery by <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a></span>
+    <span class="muted">A risk signal from one automated run, not a guarantee.</span>
+  </footer>
+  <script src="/assets/app.js" type="module"></script>
+</body>
+</html>

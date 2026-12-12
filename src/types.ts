@@ -128,3 +128,10 @@ export interface Report {
   rules_version: string;
   note: string;
 }
+
+/** Live progress, streamed to the web UI and printed by the CLI. */
+export type StepId = "lookup" | "sandbox" | "install" | "probe" | "handshake" | "score";
+export type RunEvent =
+  | { type: "step"; step: StepId; status: "running" | "done" | "failed" | "skipped"; detail?: string }
+  | { type: "probe"; event: { type: string; at?: number; [k: string]: unknown } };
+export type Emit = (ev: RunEvent) => void;

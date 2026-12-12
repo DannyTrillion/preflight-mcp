@@ -73,6 +73,16 @@ docker build -t preflight . && docker run -p 3000:3000 -e SANDCOVERY_API_KEY -e 
 
 On a non-loopback `HOST`, set `PREFLIGHT_HTTP_TOKEN` to require `Authorization: Bearer <token>`.
 
+### Web UI
+
+`node dist/src/index.js --http` also serves a web UI at `/`. Paste a package or describe a need (Wellknown search), watch the check run live as the sandbox reports decoy reads, connections and leaks, then get a shareable report card with evidence and a README badge:
+
+```markdown
+[![preflight](https://<host>/badge/npm%3A%40scope%2Fpkg.svg)](https://<host>/r/<report-id>)
+```
+
+Public deployments are protected by a run queue (one sandbox at a time), a per-IP hourly limit (`PREFLIGHT_RUNS_PER_HOUR`, default 6) and a one-hour cache per target. Reports are stored under `data/reports` (`PREFLIGHT_DATA_DIR`).
+
 ### CLI
 
 ```bash

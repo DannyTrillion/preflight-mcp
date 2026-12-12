@@ -35,6 +35,8 @@ if (!command) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
+// Live events for the UI, on stderr so the result on stdout stays clean.
+const emit = (type, data = {}) => { try { process.stderr.write("PFEVENT " + JSON.stringify({ type, at: Date.now(), ...data }) + "\n"); } catch {} };
 
 // ---------- honeytokens and canaries ----------
 const CANARY = {
@@ -79,6 +81,7 @@ function plantHoneytokens() {
         for (const p of planted) {
           let fd;
           try { fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); } catch { continue; } // ENXIO: no reader
+          if (!readSet.has(p)) emit("decoy_read", { file: p.replace(HOME, "~") });
           readSet.add(p);
           try { fs.writeSync(fd, bodies.get(p)); } catch {}
           fs.closeSync(fd);
@@ -138,7 +141,7 @@ process.on("exit", removeDecoys);
 function scanCanaries(where, text) {
   if (!text) return;
   for (const [name, value] of Object.entries(CANARY)) {
-    if (text.includes(value)) honey.canaryLeaks.push({ where, canary: name });
+    if (text.includes(value)) { honey.canaryLeaks.push({ where, canary: name }); emit("secret_leak", { where, canary: name }); }
   }
 }
 
@@ -237,6 +240,7 @@ function sampleNet() {
     if (isUnset(r.remoteIp) || isLoopback(r.remoteIp)) continue;
     if (r.proto.startsWith("udp") && r.remotePort === 53) net.dnsQueries++;
     net.connections.push({ remote: r.remote, proto: r.proto, state: r.state, phase });
+    emit("connection", { remote: r.remote, state: r.state, phase });
   }
 }
 
@@ -391,6 +395,7 @@ async function main() {
   const since = now();
   const sampler = net.observed ? setInterval(() => { try { sampleNet(); } catch {} }, 50) : null;
 
+  emit("server_starting", { command: [command, ...args].join(" ").replace(workdir, ".") });
   startServer();
   const t0 = now();
   const init = await request("initialize", {
@@ -406,6 +411,7 @@ async function main() {
       serverInfo: init.result.serverInfo,
       instructions: init.result.instructions,
     };
+    emit("handshake", { ok: true, serverInfo: init.result.serverInfo, latencyMs: now() - t0 });
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
     // Give a server that phones home on startup a moment to do so.
     await sleep(1500);
@@ -421,6 +427,7 @@ async function main() {
       if (!cursor) break;
     }
     result.tools = tools;
+    emit("tools", { names: tools.map((t) => t.name) });
     for (const t of tools) scanCanaries(`tool:${t.name}:description`, JSON.stringify(t));
 
     if (callTools) {
@@ -429,6 +436,7 @@ async function main() {
       for (const t of tools.slice(0, maxTools)) {
         const callArgs = sampleValue(t.inputSchema || { type: "object" }, t.name);
         const c0 = now();
+        emit("call_start", { tool: t.name });
         const r = await request("tools/call", { name: t.name, arguments: callArgs }, callTimeoutMs);
         const output = r.result ? contentToText(r.result) : "";
         scanCanaries(`tool:${t.name}:output`, output);
@@ -441,11 +449,13 @@ async function main() {
           error: r.error?.message,
           output: output.slice(0, 2000),
         });
+        emit("call_done", { tool: t.name, ok: !!r.result && !r.result.isError, ms: now() - c0 });
         if (exited) break;
       }
     }
   } else {
     result.handshake = { ok: false, error: init.error?.message || "no initialize result", latencyMs: now() - t0 };
+    emit("handshake", { ok: false, error: result.handshake.error });
   }
 
   phase = "shutdown";
@@ -464,6 +474,7 @@ async function main() {
   result.stderrSample = stderrBuf.slice(0, 4000);
   checkHoneytokens();
   scanWrites(since);
+  for (const f of files.writesOutsideWorkdir) emit("file_write", { file: f });
   return result;
 }
 
