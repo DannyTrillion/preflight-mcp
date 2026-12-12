@@ -9,6 +9,7 @@ export function renderRun(app, jobId, target, go) {
         <span class="eyebrow">Preflight in progress</span>
         <h1 id="rt" style="margin-top:14px">${esc(shortTarget(target) || "…")}</h1>
         <div class="sub" id="rs">Connecting…</div>
+        <div class="run-tip">You can watch it live below. When the verdict is in, this page opens the full report by itself.</div>
       </div>
       <div class="clock"><span id="clk">00:00</span><small>elapsed</small></div>
     </div>

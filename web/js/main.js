@@ -5,6 +5,7 @@ import { renderRun } from "./run.js";
 import { renderReport } from "./report.js";
 import { renderLab } from "./lab.js";
 import { renderAgent } from "./agent.js";
+import { openTour, tourSeen } from "./tour.js";
 
 const app = $("#app");
 const island = $("#island");
@@ -34,7 +35,25 @@ function route() {
 export function go(path, push = true) {
   const swap = () => {
     if (push) history.pushState({}, "", path);
-    route();
+    // Guide: the ? button, any [data-tour] link, and once automatically on a first visit.
+$("#helpBtn").addEventListener("click", () => openTour(go));
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tour], [data-tour-step]");
+  if (!t) return;
+  e.preventDefault();
+  island.classList.remove("open");
+  openTour(go, +(t.dataset.tourStep ?? 0));
+});
+
+route();
+
+// Lift the preloader once fonts are in, then greet first-time visitors.
+const firstVisit = !tourSeen() && !matchMedia("(display-mode: print)").matches && !/[?&]notour\b/.test(location.search);
+document.addEventListener("preflight:ready", () => firstVisit && setTimeout(() => openTour(go), 700), { once: true });
+const fontCss = new Promise((r) => {
+  const t = setInterval(() => (window.__fl ?? 0) >= 2 && (clearInterval(t), r()), 50);
+});
+Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 3000))]).then(() => (window.__preDone?.(), moveHl()));
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(swap);
@@ -105,6 +124,11 @@ function focusCheck() {
 }
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? "");
+  if (e.key === "?" && !typing && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    openTour(go);
+    return;
+  }
   if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))) {
     e.preventDefault();
     focusCheck();
@@ -125,4 +149,22 @@ const mcp = `${location.origin}/mcp`;
 $("#mcpUrl").textContent = mcp;
 $("#mcpPill").addEventListener("click", () => copy(mcp, "MCP endpoint copied"));
 
+// Guide: the ? button, any [data-tour] link, and once automatically on a first visit.
+$("#helpBtn").addEventListener("click", () => openTour(go));
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tour], [data-tour-step]");
+  if (!t) return;
+  e.preventDefault();
+  island.classList.remove("open");
+  openTour(go, +(t.dataset.tourStep ?? 0));
+});
+
 route();
+
+// Lift the preloader once fonts are in, then greet first-time visitors.
+const firstVisit = !tourSeen() && !matchMedia("(display-mode: print)").matches && !/[?&]notour\b/.test(location.search);
+document.addEventListener("preflight:ready", () => firstVisit && setTimeout(() => openTour(go), 700), { once: true });
+const fontCss = new Promise((r) => {
+  const t = setInterval(() => (window.__fl ?? 0) >= 2 && (clearInterval(t), r()), 50);
+});
+Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 3000))]).then(() => (window.__preDone?.(), moveHl()));

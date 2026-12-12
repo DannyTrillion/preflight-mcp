@@ -115,7 +115,7 @@ export function renderReport(app, id, go) {
           <div>
             <div class="tg"><span>${esc(shortTarget(s.target))}</span>${s.seed ? `<span class="pill neutral">recorded run</span>` : ""}</div>
             <div class="verdict stamp-in">${VERDICT[rep.verdict]}</div>
-            <div class="say"><b>${SAY[rep.verdict]}</b> ${crit.length ? `Found: ${crit.map((f) => esc(f.title.toLowerCase())).join("; ")}.` : ""}</div>
+            <div class="say"><b>${SAY[rep.verdict]}</b> ${crit.length ? `Found: ${crit.map((f) => esc(f.title.toLowerCase())).join("; ")}.` : ""} <a href="#" class="say-help" data-tour-step="2">What do verdicts mean?</a></div>
             <div class="meta">
               <span>server <b>${esc(ch.server ? `${ch.server.name} ${ch.server.version ?? ""}` : "—")}</b></span>
               <span>run <b>${esc(how)}</b></span>

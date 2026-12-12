@@ -53,6 +53,7 @@ export function renderHome(app, go) {
               <span class="lbl">Try</span>
               ${EXAMPLES.map(([t, tag, c]) => `<button class="chip" data-t="${esc(t)}">${esc(shortTarget(t))}${tag ? ` <span class="tag ${c === "ok" ? "ok" : c ? "" : "ok"}">${esc(tag)}</span>` : ""}</button>`).join("")}
             </div>
+            <div class="hint" id="hint"></div>
             <div class="err-line" id="err" hidden></div>
           </div>
         </div>
@@ -136,6 +137,37 @@ export function renderHome(app, go) {
     q.focus();
   };
   $$(".tabs button", app).forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+  // Tell people what Preflight will do with what they typed, before they press enter.
+  const hint = $("#hint", app);
+  const DEFAULT_HINT = {
+    check: `Paste an <code>npm:</code> package, an <code>https://</code> MCP endpoint or a Wellknown handle. Not sure? Pick one of the examples.`,
+    find: `Describe what you need in plain words, for example <i>read PDF invoices</i>. Preflight searches the Wellknown index.`,
+  };
+  const showHint = () => {
+    const v = q.value.trim();
+    let h = DEFAULT_HINT[mode], tone = "";
+    if (mode === "check" && v) {
+      if (/^npm:\S+$/.test(v)) (h = `<b>npm package.</b> Installed and run in a fresh sandbox with decoy credentials. Takes about 30–120 seconds.`), (tone = "ok");
+      else if (/^https?:\/\/\S+$/.test(v)) (h = `<b>Remote endpoint.</b> Checked over the network: handshake, tool text and registry record. Its code can't be sandboxed.`), (tone = "ok");
+      else if (/^fixture:[a-z0-9-]+$/.test(v)) (h = `<b>Bundled test server.</b> One of Preflight's own demo servers.`), (tone = "ok");
+      else if (/^(@[\w.-]+\/)?[\w.-]+\/[\w.-]+$/.test(v) || /^@[\w.-]+\/[\w.-]+$/.test(v)) (h = `<b>Looks like an npm package.</b> It will be checked as <code>npm:${esc(v)}</code>.`), (tone = "ok");
+      else if (/\s/.test(v)) (h = `That reads like a description. <button type="button" class="linkish" data-sw>Search for a server instead →</button>`), (tone = "warn");
+      else if (/^ag_[\w-]+$/.test(v) || /^[\w.-]+$/.test(v)) (h = `<b>Wellknown handle.</b> Looked up in the registry, then checked. For an npm package, add <code>npm:</code> in front.`), (tone = "");
+      else (h = `Preflight can't tell what this is. Try <code>npm:&lt;package&gt;</code> or an <code>https://</code> URL.`), (tone = "warn");
+    }
+    hint.className = `hint ${tone}`;
+    hint.innerHTML = h;
+    $("[data-sw]", hint)?.addEventListener("click", () => {
+      const v2 = q.value;
+      setMode("find");
+      q.value = v2;
+      discover(v2.trim());
+    });
+  };
+  q.addEventListener("input", showHint);
+  $$(".tabs button", app).forEach((b) => b.addEventListener("click", showHint));
+  showHint();
   const check = async (target, fresh) => {
     showErr("");
     goBtn.disabled = true;
