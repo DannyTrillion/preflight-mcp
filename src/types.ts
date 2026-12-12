@@ -1,0 +1,130 @@
+// Shared shapes. "Facts" are everything Preflight observed about a target.
+// A field left undefined means "not observed", and the rules turn that into an
+// explicit unknown flag rather than a silent pass.
+
+export type Severity = "critical" | "high" | "medium" | "low" | "info" | "unknown";
+export type Level = "low" | "medium" | "high" | "critical";
+export type Verdict = "safe_to_connect" | "use_with_limits" | "avoid";
+
+export type TargetKind = "wellknown" | "npm" | "remote" | "file";
+
+export interface Target {
+  kind: TargetKind;
+  /** What the caller passed, unchanged. */
+  input: string;
+  /** npm package name (kind npm), URL (kind remote), handle or id (kind wellknown), path (kind file). */
+  ref: string;
+  version?: string;
+}
+
+export interface ToolDef {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+  annotations?: Record<string, unknown>;
+}
+
+export interface ToolCallResult {
+  name: string;
+  args: unknown;
+  ok: boolean;
+  isError: boolean;
+  latencyMs: number;
+  error?: string;
+  output: string;
+}
+
+export interface Connection {
+  remote: string; // ip:port
+  proto: "tcp" | "tcp6" | "udp" | "udp6";
+  state: string;
+  phase: "startup" | "list" | "calls" | "shutdown";
+}
+
+export interface ProbeResult {
+  probeVersion: string;
+  runtime: { node: string; platform: string };
+  handshake: {
+    ok: boolean;
+    error?: string;
+    latencyMs?: number;
+    protocolVersion?: string;
+    serverInfo?: { name?: string; version?: string };
+    instructions?: string;
+  };
+  stdoutNoise: string[];
+  stderrSample: string;
+  tools?: ToolDef[];
+  toolCalls?: ToolCallResult[];
+  network: { observed: boolean; reason?: string; connections: Connection[]; listening: string[]; dnsQueries: number };
+  files: { observed: boolean; reason?: string; writesOutsideWorkdir: string[] };
+  honeytokens: {
+    observed: boolean;
+    method?: "fifo" | "atime";
+    reason?: string;
+    atimeReliable?: boolean;
+    read: string[];
+    canaryLeaks: { where: string; canary: string }[];
+  };
+  exit: { code: number | null; signal: string | null; crashedEarly: boolean };
+}
+
+export interface RegistryFacts {
+  found: boolean;
+  source: string; // URL used
+  id?: string;
+  handle?: string;
+  name?: string;
+  kind?: string;
+  status?: string;
+  statusReason?: string;
+  claimed?: boolean;
+  endpoints?: { url: string; type: string }[];
+  reliability?: { successRate: number; probes: number; basis?: string };
+  tls?: { url: string; chainValid: boolean; daysToExpiry: number | null; chainError: string | null }[];
+  authRequired?: boolean;
+  events30d?: Record<string, number>;
+  packageFacts?: { name: string; registry: string; publishedAt?: string; latestVersion?: string; weeklyDownloads?: number };
+  tools?: ToolDef[];
+}
+
+export interface Facts {
+  target: Target;
+  fetchedAt: string;
+  registry?: RegistryFacts;
+  /** How behaviour was observed: a sandbox run, a remote handshake, or not at all. */
+  behaviour?: {
+    mode: "sandbox" | "remote" | "local-dev";
+    sandboxId?: string;
+    provider?: string;
+    probe: ProbeResult;
+    install?: { version?: string; installScripts: string[]; log: string };
+  };
+  /** Why behaviour is missing, when it is. */
+  behaviourSkipped?: string;
+}
+
+export interface Flag {
+  id: string;
+  severity: Severity;
+  points: number;
+  title: string;
+  explanation: string;
+  evidence: unknown;
+  source: string;
+}
+
+export interface Report {
+  target: Target;
+  verdict: Verdict;
+  level: Level;
+  score: number;
+  flags: Flag[];
+  summary: string;
+  facts: Facts;
+  fetched_at: string;
+  rules_version: string;
+  note: string;
+}

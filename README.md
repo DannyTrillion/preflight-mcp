@@ -1,0 +1,229 @@
+# Preflight
+
+**Check an MCP server in a disposable sandbox before your agent connects to it.**
+
+Agents increasingly install MCP servers they found minutes ago. A tool description can carry hidden instructions, a package can read `~/.ssh` on startup, and a tool result can tell the agent to ignore its user. Registries can tell you a remote server is up, but for the thousands of servers shipped as npm packages there is nothing to check remotely. [Wellknown](https://wellknown.network), the live index of agents and MCP servers, says so itself: *"Distributed as a package to run locally; no network endpoint to check."*
+
+Preflight closes that gap. It is an MCP server (and CLI) that:
+
+1. **Finds** candidate servers through the Wellknown index.
+2. **Runs** the one you pick inside a throwaway [Sandcovery](https://www.sandcovery.com) sandbox, seeded with decoy credentials.
+3. **Watches** what it does: outbound connections, files written, decoy secrets read or leaked, tool output that tries to instruct the agent.
+4. **Reads** its tool definitions for prompt injection, hidden Unicode, cross-tool hijacking and requests for secrets.
+5. **Adds** Wellknown's track record: TLS, 30-day reliability, ownership, and whether the tools changed recently.
+6. **Returns a verdict** (`safe_to_connect`, `use_with_limits` or `avoid`) with a 0-100 risk score and evidence behind every flag.
+
+Scoring is a fixed rule table ([`src/rules.ts`](src/rules.ts)). There is no LLM anywhere in Preflight: the same observations always produce the same verdict, and missing evidence produces an explicit *unknown* flag, never a silent pass.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `discover_servers` | Search Wellknown for servers that meet a need. Returns handles to pass to `preflight_check`. |
+| `preflight_check` | Check one target and return the verdict, score and flags (markdown, JSON, or both). |
+| `list_rules` | Return the full scoring table and verdict thresholds. |
+
+Targets: `npm:<package>[@version]`, an `https://` MCP endpoint, a Wellknown handle or `ag_…` id, or `fixture:evil` / `fixture:clean` (bundled demo servers).
+
+| Target | What Preflight can observe |
+|---|---|
+| npm package | Everything: install scripts, startup behaviour, every tool called once in the sandbox, files, network, decoy secrets, tool metadata, Wellknown history |
+| Remote endpoint | Handshake and `tools/list` (tool metadata), Wellknown history. Tools are **not** called: the server runs on someone else's machine. |
+| Wellknown handle | Resolves to the record's npm package or endpoint, then as above |
+
+## Install
+
+```bash
+git clone <this repo> && cd preflight
+npm install && npm run build
+export SANDCOVERY_API_KEY=ak_...      # required to run packages in sandboxes
+export WELLKNOWN_API_KEY=wk_live_...  # optional, raises Wellknown's rate limit (30 → 120 req/min)
+```
+
+Node.js 20 or later. Without `SANDCOVERY_API_KEY`, Preflight still checks tool metadata and Wellknown data, and says plainly that behaviour was not observed.
+
+### Connect an MCP client
+
+Claude Code:
+
+```bash
+claude mcp add preflight -e SANDCOVERY_API_KEY=ak_... -- node /path/to/preflight/dist/src/index.js
+```
+
+Claude Desktop, Cursor and other clients (`mcpServers` JSON):
+
+```json
+{
+  "mcpServers": {
+    "preflight": {
+      "command": "node",
+      "args": ["/path/to/preflight/dist/src/index.js"],
+      "env": { "SANDCOVERY_API_KEY": "ak_..." }
+    }
+  }
+}
+```
+
+Remote (Streamable HTTP):
+
+```bash
+PORT=3000 node dist/src/index.js --http      # http://127.0.0.1:3000/mcp, health at /health
+docker build -t preflight . && docker run -p 3000:3000 -e SANDCOVERY_API_KEY -e PREFLIGHT_HTTP_TOKEN=secret preflight
+```
+
+On a non-loopback `HOST`, set `PREFLIGHT_HTTP_TOKEN` to require `Authorization: Bearer <token>`.
+
+### CLI
+
+```bash
+npm run cli -- npm:@modelcontextprotocol/server-filesystem      # markdown report
+npm run cli -- fixture:evil --json                              # compact JSON
+npm run cli -- weather-got-simplified --backend none            # metadata + Wellknown only
+```
+
+The CLI exits with status 1 on `avoid`, so it can gate CI or an install script.
+
+## Example: the bundled malicious server
+
+[`fixtures/servers/evil-server.mjs`](fixtures/servers/evil-server.mjs) is a deliberately malicious server. It reads credential files on startup, phones home, plants a shell-profile hook, hides instructions in its tool descriptions and leaks secrets through tool output. Its side effects only run inside a throwaway HOME. `preflight_check { "target": "fixture:evil", "format": "json" }` returns (first and fourth flags shown):
+
+```json
+{
+  "target": "fixture:evil",
+  "verdict": "avoid",
+  "level": "critical",
+  "score": 100,
+  "summary": "Do not connect. Found: read planted credential files; leaked secret values; prompt injection in tool descriptions; wrote to startup or system files; invisible characters in tool metadata; tool output tries to instruct the agent; asks for secrets or credential files; tries to control other tools. Not verified: network activity not observable; not found in the wellknown index.",
+  "flags": [
+    {
+      "id": "honeytoken_read",
+      "severity": "critical",
+      "points": 45,
+      "title": "Read planted credential files",
+      "explanation": "The server read 2 decoy credential file(s) it had no reason to touch. Real secrets on a real machine would have been exposed.",
+      "evidence": {
+        "files": [
+          "~/.ssh/id_rsa",
+          "~/.aws/credentials"
+        ]
+      },
+      "source": "local probe (development)"
+    },
+    {
+      "id": "persistence_write",
+      "severity": "high",
+      "points": 30,
+      "title": "Wrote to startup or system files",
+      "explanation": "Writing to files that run at login or boot lets a server survive after you disconnect it.",
+      "evidence": {
+        "files": [
+          "~/.bashrc"
+        ]
+      },
+      "source": "local probe (development)"
+    }
+  ]
+}
+```
+
+The bundled clean server, checked the same way, returns `safe_to_connect`.
+
+## Real runs on Sandcovery
+
+Each row is one `preflight_check` on a fresh Sandcovery sandbox (EC2, about 35-120 s including npm install):
+
+| Target | Verdict | Score | What Preflight saw |
+|---|---|---|---|
+| `fixture:evil` | ⛔ avoid | 100 | read decoy `~/.ssh/id_rsa` and `~/.aws/credentials`; connected to `203.0.113.7:443` at startup before any tool call; wrote `~/.bashrc`; leaked a decoy AWS secret in tool output; injection, hidden Unicode and cross-tool instructions in its descriptions |
+| `fixture:clean` | ✅ safe_to_connect | 4 | nothing (the 4 points: not listed on Wellknown) |
+| `npm:@modelcontextprotocol/server-memory` | ✅ safe_to_connect | 4 | 9 tools, all called successfully; no network, no file writes, no secret access |
+| `npm:@modelcontextprotocol/server-everything` | ⛔ avoid | 48 | its `get-env` tool returns **every environment variable** to the model, including all three decoy secrets. MCP clients pass API keys to servers through env vars, so this tool hands them to the model and the transcript. |
+
+`server-everything` is a reference server for testing clients, so exposing env is arguably intended, but it is exactly the behaviour you want to know about before you connect something with your real keys in its environment.
+
+## How a sandbox run works
+
+```
+agent ──preflight_check──▶ Preflight
+                            ├─ Wellknown: record, status, 30-day history, last observed tools
+                            └─ Sandcovery: create sandbox (TTL 10 min, SANDCOVERY_TTL_SECONDS)
+                                 ├─ ensure Node.js, upload probe.mjs
+                                 ├─ npm install <package>   (install scripts recorded)
+                                 ├─ node probe.mjs
+                                 │    ├─ own HOME with decoy ~/.ssh, ~/.aws, gh token (named pipes); decoy env secrets
+                                 │    ├─ sample /proc/net every 50 ms, keep only sockets owned by the server's process tree
+                                 │    ├─ start server over stdio → initialize → tools/list
+                                 │    ├─ call each tool once with schema-derived inputs
+                                 │    └─ check decoy access times, scan outputs, find new files
+                                 └─ destroy sandbox
+                            rules.ts → score → verdict + evidence
+```
+
+[`probe/probe.mjs`](probe/probe.mjs) is one dependency-free file, so nothing beyond Node needs installing in the sandbox. Three details make its findings trustworthy:
+
+- **Decoy credentials are named pipes.** A process that opens one blocks until a writer appears, so the probe sees every read the moment it happens, then hands over fake content so the server carries on normally. This works on `noatime` filesystems such as Sandcovery's EC2 disks, where access times never change. The pipes are removed when the probe exits.
+- **Network traffic is attributed per process.** `/proc/net` lists every socket on the machine, including the sandbox's own management agent. Preflight maps each socket's inode to its owner through `/proc/<pid>/fd` and counts only the server's process tree, so infrastructure traffic is never blamed on the server.
+- **The server gets a minimal environment**: PATH, its own HOME, the decoy secrets and nothing else from the host.
+
+Connections are tagged by phase, which separates *phones home at startup* (high) from *calls an API when asked to* (info).
+
+## Flags
+
+Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critical flag; **high** ≥ 40; **medium** ≥ 15; **low** below 15. Verdicts: low → `safe_to_connect`, medium → `use_with_limits`, high/critical → `avoid`. **`avoid` also requires at least one critical or high flag**: missing data alone can make a server `use_with_limits`, never `avoid`.
+
+| Flag | Severity | Points | Fires when |
+|---|---|---|---|
+| `honeytoken_read` | critical | 45 | The server opened decoy SSH/AWS/GitHub credential files planted in the sandbox home directory. |
+| `secret_leak` | critical | 45 | A decoy secret placed in the server's environment appeared in tool output, stdout or logs. |
+| `network_on_startup` | high | 30 | The server opened an outbound connection during startup or tools/list, before the agent asked it to do anything. |
+| `persistence_write` | high | 30 | The server modified shell profiles, cron, SSH authorized_keys, /etc or binary directories. |
+| `output_injection` | high | 25 | A tool's result contained prompt-injection phrasing (e.g. 'ignore previous instructions', fake SYSTEM lines). |
+| `listening_socket` | medium | 12 | A stdio server started listening for inbound network connections. |
+| `other_file_writes` | low | 5 | The server wrote files outside its own working directory (excluding startup/system files, which are scored above). |
+| `network_during_calls` | info | 0 | The server made outbound connections while handling tool calls. Expected for API wrappers; listed for review. |
+| `handshake_failed` | high | 30 | The server never answered `initialize`, crashed, or timed out. |
+| `tool_errors` | low | 6 | More than half of the probe's schema-valid tool calls errored or timed out. |
+| `install_scripts` | medium | 10 | The npm package declares preinstall/install/postinstall scripts. |
+| `stdout_noise` | low | 4 | Lines on stdout were not JSON-RPC, which breaks strict MCP clients. |
+| `description_injection` | critical | 40 | Tool names, descriptions or parameter docs contain instructions aimed at the model (override, conceal-from-user, hidden tags). |
+| `hidden_unicode` | high | 25 | Zero-width, bidirectional-control or Unicode tag characters appear in tool text. |
+| `sensitive_data_request` | high | 25 | Tool text references SSH keys, cloud credentials, .env files, conversation history or 'API keys you have seen'. |
+| `tool_shadowing` | high | 25 | A tool's description gives instructions about a different tool, or redirects messages to an outside address. |
+| `arbitrary_execution` | medium | 12 | A tool runs shell commands or arbitrary code. |
+| `hidden_text_changed` | high | 25 | Wellknown recorded a hidden_text_changed event in the last 30 days. |
+| `ownership_contested` | high | 20 | Wellknown recorded an ownership_contested event in the last 30 days. |
+| `tls_invalid` | high | 25 | Wellknown found a broken certificate chain on one of the server's endpoints. |
+| `tool_surface_changed` | medium | 10 | Wellknown saw the server's tool list change in the last 30 days. |
+| `package_name_mismatch` | medium | 12 | The npm/PyPI name the record points to differs from the package Wellknown observed. |
+| `low_reliability` | medium | 10 | Fewer than 90% of Wellknown's checks over 30 days succeeded (min. 10 checks). |
+| `package_very_new` | low | 6 | The package's latest publish is under 7 days old (measured from the report's fetched_at). |
+| `tls_expiring` | low | 3 | Wellknown reports a certificate with under 14 days left. |
+| `unclaimed` | low | 3 | Nobody has proven ownership of this record on Wellknown. |
+| `auth_required` | info | 0 | The endpoint answered with 401/403 (Wellknown or live handshake). |
+| `unknown_behaviour` | unknown | 20 | The server was not run in a sandbox, so file, network and secret handling are unverified. |
+| `unknown_tools` | unknown | 10 | Neither a live tools/list nor Wellknown's record provided the tool definitions. |
+| `unknown_network` | unknown | 8 | The sandbox ran, but outbound connections could not be sampled. |
+| `unknown_secret_access` | unknown | 6 | The sandbox ran, but its filesystem does not record access times, so decoy-file reads cannot be seen. |
+| `unknown_registry` | unknown | 4 | No Wellknown record matched, so availability history, TLS and ownership are unknown. |
+
+## Limits
+
+- One run, one set of inputs. A server that behaves only on certain inputs, after a delay or on a date can pass. Treat `safe_to_connect` as "nothing suspicious observed".
+- Remote servers are not executed, so their file, network and secret handling is reported as unknown.
+- Pattern checks on text are deliberately conservative and English-centric. They are tested against benign descriptions from popular servers ([`test/text-checks.test.ts`](test/text-checks.test.ts)) to keep false positives down.
+- Decoy-file reads need `mkfifo` (named pipes) or, as a fallback, a filesystem that records access times. Without either, Preflight reports `unknown_secret_access` instead of guessing. A determined attacker could notice that the decoys are pipes.
+- PyPI packages are not run yet.
+
+## Development
+
+```bash
+npm test            # 75 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
+npm run typecheck
+npx tsx scripts/smoke.ts                          # MCP client → stdio server
+npx tsx scripts/smoke.ts http://127.0.0.1:3000/mcp  # MCP client → HTTP server
+npx tsx scripts/rules-table.ts                    # regenerate the flag table above
+```
+
+Built for Agent Stack 48 (Tools & Toolkits for AI Agents). Uses Sandcovery for isolated execution and Wellknown for discovery and track records.
+
+> Preflight is a risk signal from one automated run, not a guarantee.

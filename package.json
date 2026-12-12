@@ -1,0 +1,39 @@
+{
+  "name": "preflight-mcp",
+  "version": "0.1.0",
+  "description": "Preflight: check an MCP server in a disposable sandbox before your agent connects to it.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "preflight-mcp": "dist/src/index.js"
+  },
+  "files": [
+    "dist",
+    "probe",
+    "fixtures/servers"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/index.js",
+    "start:http": "node dist/src/index.js --http",
+    "dev": "tsx src/index.ts",
+    "cli": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.6.7"
+  }
+}

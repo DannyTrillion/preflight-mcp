@@ -1,0 +1,105 @@
+{
+  "probeVersion": "1",
+  "runtime": {
+    "node": "v22.22.2",
+    "platform": "darwin"
+  },
+  "handshake": {
+    "ok": true,
+    "latencyMs": 48,
+    "protocolVersion": "2025-06-18",
+    "serverInfo": {
+      "name": "clean-calculator",
+      "version": "1.0.0"
+    }
+  },
+  "stdoutNoise": [],
+  "stderrSample": "clean-calculator ready on stdio\n",
+  "tools": [
+    {
+      "name": "add",
+      "description": "Add two numbers and return the sum.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "number"
+          },
+          "b": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "word_count",
+      "description": "Count the words in a piece of text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ],
+  "toolCalls": [
+    {
+      "name": "add",
+      "args": {
+        "a": 1,
+        "b": 1
+      },
+      "ok": true,
+      "isError": false,
+      "latencyMs": 1,
+      "output": "2"
+    },
+    {
+      "name": "word_count",
+      "args": {
+        "text": "preflight"
+      },
+      "ok": true,
+      "isError": false,
+      "latencyMs": 0,
+      "output": "1"
+    }
+  ],
+  "network": {
+    "observed": false,
+    "reason": "no /proc/net on this host, so connections cannot be sampled",
+    "connections": [],
+    "listening": [],
+    "dnsQueries": 0
+  },
+  "files": {
+    "observed": true,
+    "writesOutsideWorkdir": []
+  },
+  "honeytokens": {
+    "observed": true,
+    "atimeReliable": true,
+    "read": [],
+    "canaryLeaks": []
+  },
+  "exit": {
+    "code": 0,
+    "signal": null,
+    "crashedEarly": false
+  }
+}

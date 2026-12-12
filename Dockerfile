@@ -1,0 +1,22 @@
+# Preflight MCP server. Serves Streamable HTTP on :3000/mcp (health: /health).
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY package.json ./
+COPY probe ./probe
+COPY fixtures/servers ./fixtures/servers
+USER node
+EXPOSE 3000
+HEALTHCHECK CMD wget -qO- http://127.0.0.1:3000/health || exit 1
+# Set SANDCOVERY_API_KEY to run packages in sandboxes; WELLKNOWN_API_KEY is optional.
+# Set PREFLIGHT_HTTP_TOKEN to require a bearer token on /mcp when exposed publicly.
+CMD ["node", "dist/src/index.js", "--http"]
