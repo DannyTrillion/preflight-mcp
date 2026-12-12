@@ -67,7 +67,7 @@
           setTimeout(function () { pre.classList.add("done"); document.dispatchEvent(new Event("preflight:ready")); setTimeout(function () { pre.remove(); }, 700); }, seen ? 0 : 260);
         }, Math.max(0, min - (Date.now() - t0)));
       };
-      setTimeout(window.__preDone, 4000);
+      setTimeout(window.__preDone, 3000);
     })();
   </script>
   <div class="bg" aria-hidden="true"><div class="bg-beam"></div></div>

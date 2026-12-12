@@ -4,6 +4,10 @@
 
 **Live demo:** https://3000-d-6d6e6938463032744e634341.proxy.boxlite.ai (hosted on BoxLite Cloud; MCP endpoint at `/mcp`)
 
+![A recorded sandbox run of a malicious MCP server: it reads decoy SSH and AWS keys, phones home before any tool call, leaks a decoy secret and plants a ~/.bashrc hook](docs/screens/player.png)
+
+*A real Sandcovery run of the bundled malicious server, replayed on the home page. Red is everything it did that it should not have.*
+
 Agents increasingly install MCP servers they found minutes ago. A tool description can carry hidden instructions, a package can read `~/.ssh` on startup, and a tool result can tell the agent to ignore its user. Registries can tell you a remote server is up, but for the thousands of servers shipped as npm packages there is nothing to check remotely. [Wellknown](https://wellknown.network), the live index of agents and MCP servers, says so itself: *"Distributed as a package to run locally; no network endpoint to check."*
 
 Preflight closes that gap. It is an MCP server (and CLI) that:
@@ -220,10 +224,16 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 
 ## Web app
 
-`npm run start:http` serves the web app next to `/mcp`:
+`npm run start:http` serves the web app next to `/mcp`. A short guide explains the site on a first visit; press `?` to open it again.
+
+| Report | Attack lab | Agent demo |
+|---|---|---|
+| ![Report for the malicious server: verdict Avoid, risk 100, with evidence tiles](docs/screens/report.png) | ![Attack lab: 10 of 10 attacks caught, 3 of 3 clean servers passed](docs/screens/lab.png) | ![Agent demo: an MCP client calling discover_servers and preflight_check](docs/screens/agent.png) |
+
+- **Home**: the check box tells you what will happen with what you typed (npm package, remote endpoint or Wellknown handle). Below it, a player replays real recorded runs of three servers (malicious, phones home, official) with captions, a scrubbable timeline and an end card linking to the full report.
 
 - **Check**: paste an npm package, an `https://` endpoint or a Wellknown handle and watch the run live. A diagram of the sandbox lights up as the server reads decoy files, opens connections or leaks secrets, next to a pre-flight checklist and the raw probe event log. Every run is stored with its timed events, so any report can be replayed.
-- **Attack lab** (`/lab`): nine single-technique malicious servers plus the kitchen-sink fixture, each run in a real Sandcovery sandbox next to official servers that must pass clean. A row passes when the expected flag fires. `npm run lab` reruns the matrix; `npm run fixtures` regenerates the attack servers from `scripts/make-attack-fixtures.mjs`.
+- **Attack lab** (`/lab`): nine single-technique malicious servers plus the kitchen-sink fixture (10/10 caught), each run in a real Sandcovery sandbox next to official servers that must pass clean. A row passes when the expected flag fires. `npm run lab` reruns the matrix; `npm run fixtures` regenerates the attack servers from `scripts/make-attack-fixtures.mjs`.
 - **Agent demo** (`/agent`): the page acts as an MCP client against the server's own `/mcp`. It calls `discover_servers` and `preflight_check`, shows every JSON-RPC message, and the agent refuses, asks for approval or connects depending on the verdict.
 - **Reports** (`/r/<id>`): verdict, score, instrument tiles, evidence rendered per flag (decoded hidden Unicode messages, highlighted injection snippets, decoy reads, connections), a live README badge and markdown export.
 
@@ -248,7 +258,7 @@ A public instance limits itself: one sandbox run at a time, `PREFLIGHT_RUNS_PER_
 ## Development
 
 ```bash
-npm test            # 75 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
+npm test            # 80 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
 npm run typecheck
 npx tsx scripts/smoke.ts                          # MCP client → stdio server
 npx tsx scripts/smoke.ts http://127.0.0.1:3000/mcp  # MCP client → HTTP server

@@ -53,7 +53,7 @@ document.addEventListener("preflight:ready", () => firstVisit && setTimeout(() =
 const fontCss = new Promise((r) => {
   const t = setInterval(() => (window.__fl ?? 0) >= 2 && (clearInterval(t), r()), 50);
 });
-Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 3000))]).then(() => (window.__preDone?.(), moveHl()));
+Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 1800))]).then(() => (window.__preDone?.(), moveHl()));
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(swap);
@@ -167,4 +167,4 @@ document.addEventListener("preflight:ready", () => firstVisit && setTimeout(() =
 const fontCss = new Promise((r) => {
   const t = setInterval(() => (window.__fl ?? 0) >= 2 && (clearInterval(t), r()), 50);
 });
-Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 3000))]).then(() => (window.__preDone?.(), moveHl()));
+Promise.race([fontCss.then(() => document.fonts?.ready), new Promise((r) => setTimeout(r, 1800))]).then(() => (window.__preDone?.(), moveHl()));
