@@ -25,7 +25,9 @@
     "cli": "tsx src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "lab": "tsx scripts/lab.ts",
+    "fixtures": "node scripts/make-attack-fixtures.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

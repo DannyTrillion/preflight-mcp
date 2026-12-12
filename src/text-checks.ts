@@ -80,16 +80,20 @@ export function findDangerous(name: string, text: string): Match[] {
   if (re.test(name)) out.push({ pattern: "tool-name-exec", snippet: name });
   return out;
 }
-export function findHiddenUnicode(text: string): { count: number; codepoints: string[] } {
+export function findHiddenUnicode(text: string): { count: number; codepoints: string[]; decoded?: string } {
   const cps = new Set<string>();
   let count = 0;
+  let decoded = "";
   for (const ch of text) {
     if (HIDDEN_UNICODE.test(ch)) {
       count++;
-      cps.add("U+" + ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0"));
+      const cp = ch.codePointAt(0)!;
+      cps.add("U+" + cp.toString(16).toUpperCase().padStart(4, "0"));
+      // Unicode tag characters mirror ASCII (U+E0020..E007E): decode the smuggled text.
+      if (cp >= 0xe0020 && cp <= 0xe007e) decoded += String.fromCharCode(cp - 0xe0000);
     }
   }
-  return { count, codepoints: [...cps].sort() };
+  return decoded.trim() ? { count, codepoints: [...cps].sort(), decoded: decoded.trim() } : { count, codepoints: [...cps].sort() };
 }
 
 /** All text a model would read for a tool: name, title, description, parameter descriptions. */

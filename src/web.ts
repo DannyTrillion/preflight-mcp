@@ -1,88 +1,47 @@
 // Web UI backend, mounted next to /mcp by `index.ts --http`.
 //
-//   GET  /                      single-page UI (web/index.html), also /r/<id>
+//   GET  /                      single-page UI (web/index.html), also /r/<id>, /run/<job>, /lab, /agent
 //   GET  /assets/*              web/ static files
 //   POST /api/check {target}    start a check -> {id} (or a cached report id)
 //   GET  /api/jobs/:id/events   live progress, server-sent events, ends with "report"
 //   GET  /api/reports           recent reports (gallery)
 //   GET  /api/reports/:id       one report (compact JSON + markdown)
 //   GET  /api/discover?q=       Wellknown search
+//   GET  /api/lab               attack-lab matrix (latest run per case)
 //   GET  /badge/<target>.svg    README badge for the latest report of a target
 //
 // Public-facing safety: one sandbox run at a time (small queue), per-IP hourly limit,
 // identical targets served from cache for an hour.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { parseTarget, runPreflight } from "./preflight.js";
-import { renderMarkdown } from "./render.js";
+import { labStatus } from "./lab.js";
 import { ROOT } from "./runners.js";
-import { compactReport } from "./server.js";
-import type { Report, RunEvent } from "./types.js";
+import { allReports, getReport, latestFor, saveReport, type TimedEvent } from "./store.js";
 import { search } from "./wellknown.js";
 
 const WEB_DIR = path.join(ROOT, "web");
-const DATA_DIR = process.env.PREFLIGHT_DATA_DIR ?? path.join(ROOT, "data", "reports");
-const SEED_DIR = path.join(ROOT, "data", "seed");
 const CACHE_MS = 60 * 60 * 1000;
 const PER_IP_PER_HOUR = Number(process.env.PREFLIGHT_RUNS_PER_HOUR ?? 6);
 const MAX_QUEUE = 4;
 
-interface Stored {
-  id: string;
-  target: string;
-  createdAt: string;
-  report: ReturnType<typeof compactReport>;
-  markdown: string;
-  seed?: boolean;
-}
 interface Job {
   id: string;
   target: string;
-  events: RunEvent[];
+  events: TimedEvent[];
+  startedAt?: number;
   listeners: Set<ServerResponse>;
   status: "queued" | "running" | "done" | "failed";
   reportId?: string;
   error?: string;
 }
 
-const reports = new Map<string, Stored>();
 const jobs = new Map<string, Job>();
 const queue: Job[] = [];
 let running = false;
 const ipRuns = new Map<string, number[]>();
-
-// ---------- storage ----------
-function loadReports() {
-  for (const dir of [SEED_DIR, DATA_DIR]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
-      try {
-        const s = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as Stored;
-        reports.set(s.id, { ...s, seed: dir === SEED_DIR });
-      } catch {}
-    }
-  }
-}
-loadReports();
-
-function saveReport(target: string, r: Report): Stored {
-  const id = createHash("sha256").update(`${target}|${r.fetched_at}`).digest("base64url").slice(0, 10);
-  const stored: Stored = { id, target, createdAt: r.fetched_at, report: compactReport(r), markdown: renderMarkdown(r) };
-  reports.set(id, stored);
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(path.join(DATA_DIR, `${id}.json`), JSON.stringify(stored));
-  } catch {}
-  return stored;
-}
-
-function latestFor(target: string): Stored | undefined {
-  let best: Stored | undefined;
-  for (const s of reports.values()) if (s.target === target && (!best || s.createdAt > best.createdAt)) best = s;
-  return best;
-}
 
 // ---------- jobs ----------
 function broadcast(job: Job, event: string, data: unknown) {
@@ -96,15 +55,17 @@ async function pump() {
   if (!job) return;
   running = true;
   job.status = "running";
+  job.startedAt = Date.now();
   broadcast(job, "status", { status: "running" });
   try {
     const report = await runPreflight(job.target, {
       onEvent: (ev) => {
-        job.events.push(ev);
-        broadcast(job, "progress", ev);
+        const te = { t: Date.now() - job.startedAt!, ev };
+        job.events.push(te);
+        broadcast(job, "progress", te);
       },
     });
-    const stored = saveReport(job.target, report);
+    const stored = saveReport(job.target, report, job.events, Date.now() - job.startedAt);
     job.reportId = stored.id;
     job.status = "done";
     broadcast(job, "report", { id: stored.id });
@@ -165,7 +126,7 @@ export async function handleWeb(req: IncomingMessage, res: ServerResponse): Prom
   const url = new URL(req.url ?? "/", "http://x");
   const p = url.pathname;
 
-  if (req.method === "GET" && (p === "/" || p.startsWith("/r/"))) {
+  if (req.method === "GET" && (p === "/" || p === "/lab" || p === "/agent" || p.startsWith("/r/") || p.startsWith("/run/"))) {
     serveFile(res, "index.html");
     return true;
   }
@@ -175,18 +136,24 @@ export async function handleWeb(req: IncomingMessage, res: ServerResponse): Prom
   }
 
   if (req.method === "GET" && p === "/api/reports") {
-    const list = [...reports.values()]
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const all = url.searchParams.get("all") === "1";
+    const list = allReports()
+      .filter((s) => all || !s.target.startsWith("fixture:attack-"))
       .filter((s, i, all) => all.findIndex((x) => x.target === s.target) === i) // latest per target
       .slice(0, 30)
-      .map((s) => ({ id: s.id, target: s.target, createdAt: s.createdAt, verdict: s.report.verdict, score: s.report.score, summary: s.report.summary, flags: s.report.flags.filter((f) => f.severity === "critical" || f.severity === "high").map((f) => f.title) }));
+      .map((s) => ({ id: s.id, target: s.target, createdAt: s.createdAt, verdict: s.report.verdict, score: s.report.score, summary: s.report.summary, server: s.report.checked.server ?? null, mode: s.report.checked.mode, replay: !!s.events?.length, flags: s.report.flags.filter((f) => f.severity === "critical" || f.severity === "high").map((f) => f.title) }));
     json(res, 200, { reports: list });
     return true;
   }
   const m = /^\/api\/reports\/([\w-]{4,40})$/.exec(p);
   if (req.method === "GET" && m) {
-    const s = reports.get(m[1]);
+    const s = getReport(m[1]);
     s ? json(res, 200, s) : json(res, 404, { error: "no such report" });
+    return true;
+  }
+
+  if (req.method === "GET" && p === "/api/lab") {
+    json(res, 200, labStatus());
     return true;
   }
 
@@ -236,7 +203,7 @@ export async function handleWeb(req: IncomingMessage, res: ServerResponse): Prom
     const job = jobs.get(ev[1]);
     if (!job) return json(res, 404, { error: "no such job" }), true;
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });
-    res.write(`event: status\ndata: ${JSON.stringify({ status: job.status, position: queue.indexOf(job) + 1, target: job.target })}\n\n`);
+    res.write(`event: status\ndata: ${JSON.stringify({ status: job.status, position: queue.indexOf(job) + 1, target: job.target, elapsed: job.startedAt ? Date.now() - job.startedAt : 0 })}\n\n`);
     for (const e of job.events) res.write(`event: progress\ndata: ${JSON.stringify(e)}\n\n`);
     if (job.status === "done") return res.end(`event: report\ndata: ${JSON.stringify({ id: job.reportId })}\n\n`), true;
     if (job.status === "failed") return res.end(`event: failed\ndata: ${JSON.stringify({ error: job.error })}\n\n`), true;

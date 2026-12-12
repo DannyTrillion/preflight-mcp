@@ -218,6 +218,17 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 | `unknown_secret_access` | unknown | 6 | The sandbox ran, but its filesystem does not record access times, so decoy-file reads cannot be seen. |
 | `unknown_registry` | unknown | 4 | No Wellknown record matched, so availability history, TLS and ownership are unknown. |
 
+## Web app
+
+`npm run start:http` serves the web app next to `/mcp`:
+
+- **Check**: paste an npm package, an `https://` endpoint or a Wellknown handle and watch the run live. A diagram of the sandbox lights up as the server reads decoy files, opens connections or leaks secrets, next to a pre-flight checklist and the raw probe event log. Every run is stored with its timed events, so any report can be replayed.
+- **Attack lab** (`/lab`): nine single-technique malicious servers plus the kitchen-sink fixture, each run in a real Sandcovery sandbox next to official servers that must pass clean. A row passes when the expected flag fires. `npm run lab` reruns the matrix; `npm run fixtures` regenerates the attack servers from `scripts/make-attack-fixtures.mjs`.
+- **Agent demo** (`/agent`): the page acts as an MCP client against the server's own `/mcp`. It calls `discover_servers` and `preflight_check`, shows every JSON-RPC message, and the agent refuses, asks for approval or connects depending on the verdict.
+- **Reports** (`/r/<id>`): verdict, score, instrument tiles, evidence rendered per flag (decoded hidden Unicode messages, highlighted injection snippets, decoy reads, connections), a live README badge and markdown export.
+
+`preflight_check` reuses a stored report up to `max_age_minutes` old (default 60; 0 forces a fresh run), and saves every run it makes.
+
 ## Deploy on BoxLite Cloud
 
 `scripts/deploy-boxlite.sh` runs the web UI and `/mcp` in a BoxLite Cloud box and prints a public HTTPS URL.

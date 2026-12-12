@@ -1,113 +1,46 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Preflight: check an MCP server before your agent connects</title>
-  <meta name="description" content="Preflight runs an MCP server in a disposable Sandcovery sandbox with decoy credentials, watches what it does, and returns a verdict with evidence.">
+  <title>Preflight · check an MCP server before your agent trusts it</title>
+  <meta name="description" content="Preflight runs an MCP server in a disposable sandbox seeded with decoy credentials, watches what it does, reads its tools for hidden instructions and returns a verdict with evidence.">
+  <meta name="theme-color" content="#07080a">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="/" data-nav>
-      <img src="/assets/favicon.svg" alt="" width="26" height="26">
+  <div class="bg" aria-hidden="true"><div class="bg-grid"></div><div class="bg-glow"></div><div class="bg-grain"></div></div>
+
+  <header class="nav">
+    <a class="brand" href="/" data-nav aria-label="Preflight home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-opacity=".25"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-opacity=".5"/><path d="M16 16 L16 3 A13 13 0 0 1 27.3 9.5 Z" fill="currentColor" class="sweep"/><circle cx="16" cy="16" r="2.4" fill="currentColor"/></svg>
       <span>Preflight</span>
     </a>
-    <nav>
-      <a href="#how" data-scroll>How it works</a>
-      <a href="#connect" data-scroll>Use with your agent</a>
-      <a href="https://github.com/DannyTrillion/preflight-mcp" target="_blank" rel="noopener">GitHub</a>
+    <nav class="links">
+      <a href="/" data-nav data-route="home">Check</a>
+      <a href="/lab" data-nav data-route="lab">Attack lab</a>
+      <a href="/agent" data-nav data-route="agent">Agent demo</a>
+      <a href="https://github.com/DannyTrillion/preflight-mcp" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
+    <button class="mcp-pill" id="mcpPill" title="Copy this server's MCP endpoint">
+      <span class="dot"></span><span class="lbl">MCP</span><code id="mcpUrl"></code>
+    </button>
   </header>
 
-  <main>
-    <!-- HOME -->
-    <section id="home">
-      <div class="hero">
-        <p class="eyebrow">MCP security, before you connect</p>
-        <h1>Check an MCP server<br>before your agent trusts it.</h1>
-        <p class="lede">Preflight installs the server in a disposable <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> sandbox seeded with decoy credentials, watches what it actually does, reads its tools for hidden instructions, adds its <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> track record, and gives you a verdict with evidence.</p>
-      </div>
+  <main id="app" tabindex="-1"></main>
 
-      <div class="card search">
-        <div class="seg" role="tablist">
-          <button role="tab" class="on" data-mode="check" aria-selected="true">Check a server</button>
-          <button role="tab" data-mode="find" aria-selected="false">Find a server</button>
-        </div>
-        <form id="form" autocomplete="off">
-          <input id="q" name="q" spellcheck="false" aria-label="Server to check" placeholder="npm:@modelcontextprotocol/server-memory">
-          <button type="submit" id="go">Run preflight</button>
-        </form>
-        <div class="chips" id="chips">
-          <span>Try:</span>
-          <button data-target="fixture:evil">fixture:evil <em>malicious demo</em></button>
-          <button data-target="npm:@modelcontextprotocol/server-everything">server-everything</button>
-          <button data-target="npm:@modelcontextprotocol/server-memory">server-memory</button>
-          <button data-target="fixture:clean">fixture:clean</button>
-        </div>
-        <p class="hint" id="hint">An npm package, an <code>https://</code> MCP endpoint, or a Wellknown handle. Packages take 1-2 minutes: Preflight really installs and runs them.</p>
-        <p class="err" id="err" hidden></p>
-      </div>
-
-      <div id="discover" hidden>
-        <h2 class="sec">Servers on Wellknown</h2>
-        <ul class="results" id="results"></ul>
-      </div>
-
-      <h2 class="sec">Recently checked</h2>
-      <div class="gallery" id="gallery"><p class="muted">Loading…</p></div>
-
-      <section id="how" class="how">
-        <h2 class="sec">How a check works</h2>
-        <ol>
-          <li><b>Sandbox.</b> A fresh Sandcovery sandbox, destroyed after the run. The server gets its own HOME with decoy SSH keys, AWS and GitHub credentials, and decoy API keys in its environment.</li>
-          <li><b>Run.</b> Preflight installs the package, performs the MCP handshake, lists the tools and calls each one with schema-valid inputs.</li>
-          <li><b>Watch.</b> Every decoy file read, every outbound connection the server's own processes make (tagged by phase), every file written outside its folder, every decoy secret that shows up in output.</li>
-          <li><b>Read.</b> Tool names, descriptions and parameters are checked for prompt injection, hidden Unicode, instructions about other tools and requests for secrets.</li>
-          <li><b>Score.</b> A fixed rule table, no AI. The same observations always give the same verdict, and anything Preflight could not observe is reported as unknown, never as safe.</li>
-        </ol>
-      </section>
-
-      <section id="connect" class="connect">
-        <h2 class="sec">Use it from your agent</h2>
-        <p>Preflight is an MCP server. Your agent can call <code>discover_servers</code> and <code>preflight_check</code> itself before it connects to anything new.</p>
-        <pre><code>claude mcp add preflight -e SANDCOVERY_API_KEY=ak_... -- npx -y github:DannyTrillion/preflight-mcp</code></pre>
-        <p class="muted">Or point any MCP client at <code id="mcpurl">/mcp</code> on this host (Streamable HTTP).</p>
-      </section>
-    </section>
-
-    <!-- RUN -->
-    <section id="run" hidden>
-      <a class="back" href="/" data-nav>← New check</a>
-      <h1 class="runtitle">Preflight: <code id="runTarget"></code></h1>
-      <p class="muted" id="runStatus">Starting…</p>
-      <div class="runwrap">
-        <ol class="steps" id="steps">
-          <li data-step="lookup"><i></i><div><b>Wellknown lookup</b><span></span></div></li>
-          <li data-step="sandbox"><i></i><div><b>Sandcovery sandbox</b><span></span></div></li>
-          <li data-step="install"><i></i><div><b>Install</b><span></span></div></li>
-          <li data-step="probe"><i></i><div><b>Run and observe</b><span></span></div></li>
-          <li data-step="score"><i></i><div><b>Verdict</b><span></span></div></li>
-        </ol>
-        <div class="feed card">
-          <div class="feedhead"><span class="dot"></span> Live from the sandbox</div>
-          <ul id="feed"></ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- REPORT -->
-    <section id="report" hidden>
-      <a class="back" href="/" data-nav>← New check</a>
-      <div id="reportBody"></div>
-    </section>
-  </main>
-
-  <footer>
-    <span>Preflight · built for Agent Stack 48 · isolation by <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> · discovery by <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a></span>
-    <span class="muted">A risk signal from one automated run, not a guarantee.</span>
+  <footer class="foot">
+    <div class="foot-in">
+      <div class="foot-brand">Preflight <span class="muted">· built for Agent Stack 48</span></div>
+      <div class="muted">Isolation by <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> · registry by <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> · hosted on <a href="https://boxlite.ai" target="_blank" rel="noopener">BoxLite</a></div>
+      <div class="muted small">A risk signal from automated runs, not a guarantee. Deterministic rules, no LLM in the verdict.</div>
+    </div>
   </footer>
-  <script src="/assets/app.js" type="module"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

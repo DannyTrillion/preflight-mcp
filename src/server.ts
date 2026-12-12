@@ -6,6 +6,7 @@ import { renderMarkdown } from "./render.js";
 import { RULES, RULES_VERSION } from "./rules.js";
 import { NOTE, LEVELS } from "./score.js";
 import * as sc from "./sandcovery.js";
+import { latestFor, saveReport, type TimedEvent } from "./store.js";
 import type { Report } from "./types.js";
 import { search } from "./wellknown.js";
 
@@ -95,16 +96,33 @@ export function buildServer(): McpServer {
           .describe("npm:<package>[@version], an https:// MCP endpoint, a Wellknown handle or ag_ id, or fixture:evil / fixture:clean for the bundled demo servers"),
         call_tools: z.boolean().optional().describe("Call each tool once with schema-valid sample inputs inside the sandbox (default true). Remote servers are never called."),
         format: z.enum(["markdown", "json", "both"]).optional().describe("Response format (default both)"),
+        max_age_minutes: z
+          .number()
+          .int()
+          .min(0)
+          .max(10080)
+          .optional()
+          .describe("Reuse a stored report for this target if it is at most this old (default 60). 0 forces a fresh sandbox run."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ target, call_tools, format }) => {
+    async ({ target, call_tools, format, max_age_minutes }) => {
       try {
-        const report = await runPreflight(target, { callTools: call_tools ?? true });
         const fmt = format ?? "both";
         const content: { type: "text"; text: string }[] = [];
+        const maxAge = (max_age_minutes ?? 60) * 60_000;
+        const cached = call_tools === false ? undefined : latestFor(target.trim());
+        if (cached && Date.now() - Date.parse(cached.createdAt) <= maxAge) {
+          if (fmt !== "json") content.push({ type: "text", text: cached.markdown });
+          if (fmt !== "markdown") content.push({ type: "text", text: JSON.stringify({ ...cached.report, report_id: cached.id, cached: true }) });
+          return { content };
+        }
+        const start = Date.now();
+        const events: TimedEvent[] = [];
+        const report = await runPreflight(target, { callTools: call_tools ?? true, onEvent: (ev) => events.push({ t: Date.now() - start, ev }) });
+        const stored = saveReport(target.trim(), report, events, Date.now() - start);
         if (fmt !== "json") content.push({ type: "text", text: renderMarkdown(report) });
-        if (fmt !== "markdown") content.push({ type: "text", text: JSON.stringify(compactReport(report)) });
+        if (fmt !== "markdown") content.push({ type: "text", text: JSON.stringify({ ...compactReport(report), report_id: stored.id, cached: false }) });
         return { content };
       } catch (e) {
         return { content: [{ type: "text", text: `Preflight could not check "${target}": ${(e as Error).message}\n\n${NOTE}` }], isError: true };
