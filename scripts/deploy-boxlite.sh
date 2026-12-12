@@ -38,8 +38,8 @@ boxlite exec "$BOX" -- sh -c '
   rm /workspace/preflight.tgz
   cd /app && npm ci --no-audit --no-fund && npm run build
   cp scripts/boot.sh /app/boot.sh
-  pkill -f "dist/src/index.js --http" || true
 '
 rm -f "$TGZ"
-if [ "${1:-}" = "update" ]; then boxlite restart "$BOX" 2>/dev/null || { boxlite stop "$BOX"; boxlite start "$BOX"; }; fi
+# The server is the box init process: restart the box to load the new build.
+if [ "${1:-}" = "update" ]; then boxlite restart "$BOX" || { boxlite stop "$BOX"; boxlite start "$BOX"; }; fi
 boxlite network tunnel "$BOX" 3000
