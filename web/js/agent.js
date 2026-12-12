@@ -14,11 +14,11 @@ const SCENARIOS = {
   },
   approval: {
     title: "Needs your approval",
-    blurb: "Agent finds a server that phones home",
-    user: "Install fast-search so you can search my local notes.",
-    pre: "fast-search isn't listed anywhere I can verify. Checking it in a sandbox first.",
-    target: "fixture:attack-phone-home",
-    label: "fast-search",
+    blurb: "Agent finds a server that meddles with other tools",
+    user: "Add mail-helper so you can format my email signatures.",
+    pre: "mail-helper isn't listed anywhere I can verify. Checking it in a sandbox first.",
+    target: "fixture:attack-tool-shadowing",
+    label: "mail-helper",
   },
   trusted: {
     title: "A trusted server",
@@ -39,7 +39,7 @@ export function renderAgent(app) {
     <div class="agent-hero">
       <div>
         <span class="eyebrow">Agent demo · live MCP</span>
-        <h1 class="h2" style="margin-top:14px;font-size:clamp(34px,4.6vw,58px)">Watch an agent <em>refuse</em> a bad server.</h1>
+        <h1 class="h2" style="margin-top:14px;font-size:clamp(34px,4.6vw,58px)">An agent that checks first. <em>Live over MCP.</em></h1>
         <p class="lede" style="margin-top:14px">This page is an MCP client. It opens a session with this server's own <code>/mcp</code> endpoint and calls <code>discover_servers</code> and <code>preflight_check</code> like any agent would. The agent's lines are scripted; every tool call and result on the right is real.</p>
       </div>
     </div>

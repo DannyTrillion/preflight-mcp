@@ -15,7 +15,7 @@
 import type { Facts, Severity, ToolDef, Connection } from "./types.js";
 import { findDangerous, findHiddenUnicode, findInjection, findSensitive, findShadowing, toolText, type Match } from "./text-checks.js";
 
-export const RULES_VERSION = "2026-12-11.1";
+export const RULES_VERSION = "2026-12-12.1";
 
 export interface Hit {
   explanation: string;

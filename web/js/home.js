@@ -39,7 +39,7 @@ export function renderHome(app, go) {
       <div class="hero-top">
         <div>
           <span class="eyebrow rv">MCP security · before you connect</span>
-          <h1 class="display rv" style="--d:.06s">Don't let your agent trust a <em>stranger.</em></h1>
+          <h1 class="display rv" style="--d:.06s">Check every MCP server. <em>Before your agent trusts it.</em></h1>
           <p class="lede rv" style="--d:.12s">Preflight runs an MCP server in a disposable <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> sandbox baited with decoy credentials, watches every file it opens and every connection it makes, reads its tools for hidden instructions, checks its <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> record, and hands back a verdict with evidence.</p>
         </div>
         <div class="console rv" style="--d:.18s">
@@ -84,7 +84,7 @@ export function renderHome(app, go) {
 
     <section class="block">
       <div class="sec-head">
-        <div><span class="eyebrow">Flight log</span><h2 class="h2" style="margin-top:14px">Recently <em>checked</em></h2><p>Every report links to its evidence. Runs marked replay can be watched back event by event.</p></div>
+        <div><span class="eyebrow">Flight log</span><h2 class="h2" style="margin-top:14px">Recently checked</h2><p>Every report links to its evidence. Runs marked replay can be watched back event by event.</p></div>
         <a class="btn" href="/lab" data-nav>Open the attack lab ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
       </div>
       <div class="strips" id="gallery"></div>
@@ -109,7 +109,7 @@ export function renderHome(app, go) {
       <div class="panel cta rv">
         <div class="l">
           <span class="eyebrow">Built for agents</span>
-          <h2 class="h2" style="margin-top:14px">Your agent calls it <em>itself.</em></h2>
+          <h2 class="h2" style="margin-top:14px">Your agent checks first. <em>Then connects.</em></h2>
           <p>Preflight is an MCP server. Before connecting to anything new, an agent calls <code>discover_servers</code>, then <code>preflight_check</code>, and refuses anything marked avoid. Watch it happen live.</p>
           <a class="btn primary" href="/agent" data-nav>Watch the agent demo ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
         </div>

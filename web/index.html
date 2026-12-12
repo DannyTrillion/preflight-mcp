@@ -5,20 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Preflight · check an MCP server before your agent trusts it</title>
   <meta name="description" content="Preflight runs an MCP server in a disposable sandbox seeded with decoy credentials, watches what it does, reads its tools for hidden instructions and returns a verdict with evidence.">
-  <meta name="theme-color" content="#07080a">
+  <meta name="theme-color" content="#0a0a0a">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://api.fontshare.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/style.css">
   <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
-  <div class="bg" aria-hidden="true"><div class="bg-grid"></div><div class="bg-glow"></div><div class="bg-grain"></div></div>
+  <div class="bg" aria-hidden="true"><div class="bg-beam"></div></div>
 
   <header class="nav">
     <a class="brand" href="/" data-nav aria-label="Preflight home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-opacity=".25"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-opacity=".5"/><path d="M16 16 L16 3 A13 13 0 0 1 27.3 9.5 Z" fill="currentColor" class="sweep"/><circle cx="16" cy="16" r="2.4" fill="currentColor"/></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8.5 21.5 16 8.5l7.5 13-7.5-3.6z" fill="#0a0a0a"/></svg>
       <span>Preflight</span>
     </a>
     <nav class="links">

@@ -7,6 +7,8 @@ export const NOTE =
 
 // Thresholds on the capped score. Any critical flag forces level "critical".
 // "avoid" additionally requires at least one critical or high flag (see score()).
+// A high-severity behaviour the sandbox actually observed (OBSERVED_HIGH) forces at least
+// level "high": a server seen phoning home or hooking startup files is never "use with limits".
 export const LEVELS: { level: Level; min: number; verdict: Verdict }[] = [
   { level: "critical", min: 70, verdict: "avoid" },
   { level: "high", min: 40, verdict: "avoid" },
@@ -51,12 +53,17 @@ function sourceLabel(src: string, f: Facts): string {
   }
 }
 
+/** High flags that come from behaviour observed in the sandbox, not from reading text. */
+export const OBSERVED_HIGH = new Set(["network_on_startup", "persistence_write", "output_injection"]);
+
 export function score(facts: Facts): Report {
   const flags = evaluate(facts);
   const total = Math.min(100, flags.reduce((s, f) => s + f.points, 0));
   const hasCritical = flags.some((f) => f.severity === "critical");
   const hasSerious = flags.some((f) => f.severity === "critical" || f.severity === "high");
-  const band = hasCritical ? LEVELS[0] : LEVELS.find((l) => total >= l.min)!;
+  const observedHigh = flags.some((f) => f.severity === "high" && OBSERVED_HIGH.has(f.id));
+  const byScore = LEVELS.find((l) => total >= l.min)!;
+  const band = hasCritical ? LEVELS[0] : observedHigh && byScore.min < LEVELS[1].min ? LEVELS[1] : byScore;
   // "avoid" needs evidence. Missing data alone can make a server "use_with_limits", never "avoid".
   const verdict: Verdict = band.verdict === "avoid" && !hasSerious ? "use_with_limits" : band.verdict;
   return {
