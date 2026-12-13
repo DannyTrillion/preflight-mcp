@@ -1,0 +1,14 @@
+# Free hosting plans sleep after ~15 idle minutes; a light ping keeps the demo instant.
+# Set the repository variable PREFLIGHT_URL (e.g. https://preflight-xxxx.onrender.com).
+name: keep-awake
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.PREFLIGHT_URL != '' }}
+    steps:
+      - run: curl -fsS --max-time 90 "${{ vars.PREFLIGHT_URL }}/health" || true
