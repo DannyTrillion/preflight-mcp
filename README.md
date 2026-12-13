@@ -2,7 +2,7 @@
 
 **Check an MCP server in a disposable sandbox before your agent connects to it.**
 
-**Live demo:** https://3000-d-6d6e6938463032744e634341.proxy.boxlite.ai (hosted on BoxLite Cloud; MCP endpoint at `/mcp`)
+**Run it in two commands:** `npm install && npm run build`, then `SANDCOVERY_API_KEY=ak_… npm run start:http` and open http://localhost:3000 (MCP endpoint at `/mcp`). A Dockerfile, `railway.json` and `render.yaml` are included for one-click hosting.
 
 ![A recorded sandbox run of a malicious MCP server: it reads decoy SSH and AWS keys, phones home before any tool call, leaks a decoy secret and plants a ~/.bashrc hook](docs/screens/player.png)
 
@@ -266,7 +266,11 @@ The risk score (sum of points, capped at 100) is reported alongside as a measure
 
 `preflight_check` reuses a stored report up to `max_age_minutes` old (default 60; 0 forces a fresh run), and saves every run it makes.
 
-## Deploy on BoxLite Cloud
+## Deploy
+
+Any Docker host works: the image serves the web app and `/mcp` on `$PORT` (default 3000). `railway.json` and `render.yaml` are ready to use; set `SANDCOVERY_API_KEY` as a secret.
+
+### BoxLite Cloud
 
 `scripts/deploy-boxlite.sh` runs the web UI and `/mcp` in a BoxLite Cloud box and prints a public HTTPS URL.
 It needs the `boxlite` CLI, `BOXLITE_API_KEY`, and a local `.env` with `SANDCOVERY_API_KEY`. The `.env` is copied into the box and nowhere else.
