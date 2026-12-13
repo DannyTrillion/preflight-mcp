@@ -25,6 +25,9 @@ export function parseTarget(input: string): Target {
   }
   if (s.startsWith("pypi:")) throw new Error("PyPI packages are not supported yet. Use npm:<package>, an https:// MCP endpoint, or a Wellknown handle.");
   if (s.startsWith("fixture:")) {
+    // A bundled package (installed with npm, scripts and all) or a single-file server.
+    const pkgDir = path.join(FIXTURE_DIR, "..", "packages", s.slice(8));
+    if (/^[a-z0-9-]{1,60}$/.test(s.slice(8)) && fs.existsSync(path.join(pkgDir, "package.json"))) return { kind: "file", input: s, ref: pkgDir };
     const file = path.join(FIXTURE_DIR, `${s.slice(8)}-server.mjs`);
     if (!fs.existsSync(file)) throw new Error(`no fixture named ${s.slice(8)} (try fixture:evil or fixture:clean)`);
     return { kind: "file", input: s, ref: file };

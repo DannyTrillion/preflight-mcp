@@ -149,22 +149,39 @@ export async function runInSandbox(target: SandboxTarget, callTools = true, emit
 
     let cfg: ProbeConfig;
     let install: SandboxRun["install"];
-    if (target.kind === "file") {
+    const pkgDir = target.kind === "file" && fs.statSync(target.path).isDirectory() ? target.path : null;
+    if (target.kind === "file" && !pkgDir) {
       emit({ type: "step", step: "install", status: "running", detail: `uploading ${path.basename(target.path)}` });
       await sc.writeFile(box.id, `${WORK}/server.mjs`, fs.readFileSync(target.path));
       emit({ type: "step", step: "install", status: "done", detail: path.basename(target.path) });
       cfg = { command: node, args: [`${WORK}/server.mjs`], cwd: WORK, env: { PREFLIGHT_FIXTURE_SAFE_HOME: "1" }, callTools };
     } else {
-      const spec = target.version ? `${target.name}@${target.version}` : target.name;
-      emit({ type: "step", step: "install", status: "running", detail: `npm install ${spec}` });
-      const inst = await sc.exec(box.id, `npm init -y >/dev/null 2>&1; npm install --no-audit --no-fund --loglevel=error ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env, timeoutSeconds: 240 });
-      const info = await sc.exec(box.id, `${node} -e ${shellQuote(PKG_INFO(target.name))}`, { cwd: WORK, env, timeoutSeconds: 30 });
+      // npm package, or a bundled package fixture: uploaded, packed and installed the same way.
+      let name: string, spec: string, label: string;
+      const instEnv: Record<string, string> = { ...env };
+      if (pkgDir) {
+        const pj = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8")) as { name: string };
+        for (const f of fs.readdirSync(pkgDir)) await sc.writeFile(box.id, `${DIR}/pkg/${f}`, fs.readFileSync(path.join(pkgDir, f)));
+        const packed = await sc.exec(box.id, `npm pack --silent 2>/dev/null | tail -1`, { cwd: `${DIR}/pkg`, env, timeoutSeconds: 60 });
+        name = pj.name;
+        spec = `${DIR}/pkg/${packed.stdout.trim()}`;
+        label = `${path.basename(pkgDir)} (bundled package)`;
+        instEnv.PREFLIGHT_FIXTURE_SAFE_HOME = "1";
+      } else {
+        const t = target as { kind: "npm"; name: string; version?: string };
+        name = t.name;
+        spec = t.version ? `${t.name}@${t.version}` : t.name;
+        label = spec;
+      }
+      emit({ type: "step", step: "install", status: "running", detail: `npm install ${label}` });
+      const inst = await sc.exec(box.id, `npm init -y >/dev/null 2>&1; npm install --no-audit --no-fund --loglevel=error ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env: instEnv, timeoutSeconds: 240 });
+      const info = await sc.exec(box.id, `${node} -e ${shellQuote(PKG_INFO(name))}`, { cwd: WORK, env, timeoutSeconds: 30 });
       if (info.exit_code !== 0) throw new Error(`npm install of ${spec} failed: ${(inst.stdout + inst.stderr).slice(-600)}`);
       const pkg = JSON.parse(info.stdout.trim()) as { bin: string | null; version?: string; installScripts: string[] };
       if (!pkg.bin) throw new Error(`${spec} has no "bin" or "main" entry, so there is no server to start`);
       install = { version: pkg.version, installScripts: pkg.installScripts, log: (inst.stdout + inst.stderr).slice(-1500) };
-      cfg = { command: node, args: [pkg.bin], cwd: WORK, callTools };
-      emit({ type: "step", step: "install", status: "done", detail: `${target.name}@${pkg.version}${pkg.installScripts.length ? ` · ${pkg.installScripts.length} install script(s)` : ""}` });
+      cfg = { command: node, args: [pkg.bin], cwd: WORK, callTools, ...(pkgDir ? { env: { PREFLIGHT_FIXTURE_SAFE_HOME: "1" } } : {}) };
+      emit({ type: "step", step: "install", status: "done", detail: `${name}@${pkg.version}${pkg.installScripts.length ? ` · ${pkg.installScripts.length} install script(s)` : ""}` });
     }
 
     emit({ type: "step", step: "probe", status: "running", detail: "starting the server with decoy credentials" });
