@@ -53,6 +53,15 @@ export async function findRecordId(target: Target): Promise<string | null> {
     }
     return null;
   }
+  if (target.kind === "pypi") {
+    const name = target.ref.toLowerCase();
+    const r = await search(name, { protocol: "mcp", limit: 50 });
+    const hit = r.results.find((x) => {
+      const ep = (x.primaryEndpointUrl ?? "").toLowerCase();
+      return ep === `pypi:${name}` || ep.startsWith(`pypi:${name}@`) || ep.startsWith(`pypi:${name}==`);
+    });
+    return hit?.id ?? null;
+  }
   if (target.kind === "remote") {
     const u = new URL(target.ref);
     const r = await search(u.hostname, { limit: 20 });

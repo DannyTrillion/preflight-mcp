@@ -88,7 +88,7 @@ export async function runLocal(fixtureFile: string, callTools = true, emit: Emit
 }
 
 // ---------------- Sandcovery sandbox ----------------
-export type SandboxTarget = { kind: "npm"; name: string; version?: string } | { kind: "file"; path: string };
+export type SandboxTarget = { kind: "npm"; name: string; version?: string } | { kind: "pypi"; name: string; version?: string } | { kind: "file"; path: string };
 
 const DIR = "/tmp/preflight";
 const WORK = `${DIR}/work`;
@@ -103,6 +103,31 @@ V=v22.12.0; mkdir -p ${DIR}/node
 if command -v curl >/dev/null 2>&1; then curl -fsSL https://nodejs.org/dist/$V/node-$V-linux-$A.tar.gz -o ${DIR}/node.tgz; else wget -q https://nodejs.org/dist/$V/node-$V-linux-$A.tar.gz -O ${DIR}/node.tgz; fi
 tar -xzf ${DIR}/node.tgz -C ${DIR}/node --strip-components=1
 echo ${DIR}/node/bin/node
+`.trim();
+
+// Python servers: a pinned uv release (a plain tarball, no install script) builds a venv with
+// its own Python, since sandbox images often ship one too old for the MCP SDK.
+const UV_VERSION = "0.13.15";
+const PY_DIR = `${DIR}/py`;
+const ENSURE_UV = `
+set -e
+if [ -x ${DIR}/uv/uv ]; then echo ${DIR}/uv/uv; exit 0; fi
+ARCH=$(uname -m); case "$ARCH" in x86_64) A=x86_64;; aarch64|arm64) A=aarch64;; *) echo "unsupported arch $ARCH" >&2; exit 3;; esac
+U=https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-$A-unknown-linux-gnu.tar.gz
+mkdir -p ${DIR}/uv
+if command -v curl >/dev/null 2>&1; then curl -fsSL "$U" -o ${DIR}/uv.tgz; else wget -q "$U" -O ${DIR}/uv.tgz; fi
+tar -xzf ${DIR}/uv.tgz -C ${DIR}/uv --strip-components=1
+echo ${DIR}/uv/uv
+`.trim();
+// Prints {script, version, deps} for an installed Python distribution.
+const PY_INFO = `
+import importlib.metadata as m, json, sys
+name = sys.argv[1]
+d = m.distribution(name)
+eps = [e for e in d.entry_points if e.group == "console_scripts"]
+base = name.lower().replace("_", "-")
+pick = next((e for e in eps if e.name.lower() == base), None) or next((e for e in eps if base in e.name.lower()), None) or (eps[0] if eps else None)
+print(json.dumps({"script": pick.name if pick else None, "version": d.version, "deps": [r.split(";")[0].split(" ")[0].split(">")[0].split("=")[0].split("<")[0] for r in (d.requires or [])]}))
 `.trim();
 
 // Prints {bin, version, installScripts} for an installed npm package.
@@ -161,6 +186,21 @@ export async function runInSandbox(target: SandboxTarget, callTools = true, emit
       await sc.writeFile(box.id, `${WORK}/server.mjs`, fs.readFileSync(target.path));
       emit({ type: "step", step: "install", status: "done", detail: path.basename(target.path) });
       cfg = { command: node, args: [`${WORK}/server.mjs`], cwd: WORK, env: { PREFLIGHT_FIXTURE_SAFE_HOME: "1" }, callTools };
+    } else if (target.kind === "pypi") {
+      const spec = target.version ? `${target.name}==${target.version}` : target.name;
+      emit({ type: "step", step: "install", status: "running", detail: `pip install ${spec} (Python 3.12 via uv)` });
+      const uvRes = await sc.exec(box.id, ENSURE_UV, { timeoutSeconds: 120 });
+      if (uvRes.exit_code !== 0) throw new Error(`could not get uv in the sandbox: ${uvRes.stderr.slice(-400)}`);
+      const uv = uvRes.stdout.trim().split("\n").pop()!;
+      const uvEnv = { ...env, UV_PYTHON_INSTALL_DIR: PY_DIR, UV_CACHE_DIR: `${DIR}/uvcache` };
+      const inst = await sc.exec(box.id, `${uv} venv ${WORK}/.venv --python 3.12 -q 2>&1 && ${uv} pip install --python ${WORK}/.venv/bin/python -q ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env: uvEnv, timeoutSeconds: 240 });
+      const info = await sc.exec(box.id, `${WORK}/.venv/bin/python -c ${shellQuote(PY_INFO)} ${shellQuote(target.name)}`, { cwd: WORK, env, timeoutSeconds: 30 });
+      if (info.exit_code !== 0) throw new Error(`pip install of ${spec} failed: ${(inst.stdout + inst.stderr + info.stderr).slice(-600)}`);
+      const pkg = JSON.parse(info.stdout.trim()) as { script: string | null; version?: string; deps?: string[] };
+      if (!pkg.script) throw new Error(`${spec} declares no console script, so there is no server to start`);
+      install = { version: pkg.version, deps: pkg.deps, installScripts: [], log: (inst.stdout + inst.stderr).slice(-1500) };
+      cfg = { command: `${WORK}/.venv/bin/${pkg.script}`, args: [], cwd: WORK, callTools };
+      emit({ type: "step", step: "install", status: "done", detail: `${target.name}@${pkg.version} · ${pkg.script}` });
     } else {
       // npm package, or a bundled package fixture: uploaded, packed and installed the same way.
       let name: string, spec: string, label: string;

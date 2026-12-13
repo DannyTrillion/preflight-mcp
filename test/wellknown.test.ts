@@ -53,6 +53,8 @@ describe("targets", () => {
   it.each([
     ["npm:@scope/pkg@1.0.0", { kind: "npm", ref: "@scope/pkg", version: "1.0.0" }],
     ["npm:plain", { kind: "npm", ref: "plain", version: undefined }],
+    ["pypi:mcp-server-fetch", { kind: "pypi", ref: "mcp-server-fetch", version: undefined }],
+    ["pypi:mcp-server-git==2025.1.14", { kind: "pypi", ref: "mcp-server-git", version: "2025.1.14" }],
     ["https://example.com/mcp", { kind: "remote", ref: "https://example.com/mcp" }],
     ["weather-got-simplified", { kind: "wellknown", ref: "weather-got-simplified" }],
     ["ag_u7af2tzyha98", { kind: "wellknown", ref: "ag_u7af2tzyha98" }],
@@ -62,7 +64,8 @@ describe("targets", () => {
   it("rejects bad input", () => {
     expect(() => parseTarget("")).toThrow();
     expect(() => parseTarget("npm:../../etc")).toThrow(/valid npm package/);
-    expect(() => parseTarget("pypi:thing")).toThrow(/not supported/);
+    expect(() => parseTarget("pypi:../evil")).toThrow(/valid PyPI package/);
+    expect(() => parseTarget("pypi:a b")).toThrow(/valid PyPI package/);
     expect(() => parseTarget("rm -rf /")).toThrow(/Cannot read target/);
   });
   it("splitPackageSpec", () => {

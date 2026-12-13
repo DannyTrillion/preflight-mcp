@@ -6,7 +6,7 @@ export type Severity = "critical" | "high" | "medium" | "low" | "info" | "unknow
 export type Level = "low" | "medium" | "high" | "critical";
 export type Verdict = "safe_to_connect" | "use_with_limits" | "needs_setup" | "avoid";
 
-export type TargetKind = "wellknown" | "npm" | "remote" | "file";
+export type TargetKind = "wellknown" | "npm" | "pypi" | "remote" | "file";
 
 export interface Target {
   kind: TargetKind;

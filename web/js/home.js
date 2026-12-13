@@ -7,6 +7,7 @@ const EXAMPLES = [
   ["fixture:attack-phone-home", "phones home", "bad"],
   ["npm:@modelcontextprotocol/server-memory", "official", "ok"],
   ["npm:@modelcontextprotocol/server-everything", "official", ""],
+  ["pypi:mcp-server-fetch", "python", "ok"],
 ];
 
 export async function startCheck(target, go, { fresh = false } = {}) {
@@ -142,7 +143,7 @@ export function renderHome(app, go) {
   // Tell people what Preflight will do with what they typed, before they press enter.
   const pip = createPip($("#pipHome", app), { size: 40, compact: true });
   const DEFAULT_HINT = {
-    check: `Hi, I'm Pip. Paste any MCP server: an <code>npm:</code> package, an <code>https://</code> endpoint or a Wellknown handle. I'll test it somewhere safe before your agent touches it.`,
+    check: `Hi, I'm Pip. Paste any MCP server: an <code>npm:</code> or <code>pypi:</code> package, an <code>https://</code> endpoint or a Wellknown handle. I'll test it somewhere safe before your agent touches it.`,
     find: `Describe what you need in plain words, for example <i>read PDF invoices</i>. Preflight searches the Wellknown index.`,
   };
   const showHint = () => {
@@ -150,6 +151,7 @@ export function renderHome(app, go) {
     let h = DEFAULT_HINT[mode], tone = "";
     if (mode === "check" && v) {
       if (/^npm:\S+$/.test(v)) (h = `<b>npm package.</b> Installed and run in a fresh sandbox with decoy credentials. Takes about 30–120 seconds.`), (tone = "ok");
+      else if (/^pypi:\S+$/.test(v)) (h = `<b>Python package.</b> I'll install it with its own Python in a fresh sandbox full of fake passwords, then run it. Takes about a minute.`), (tone = "ok");
       else if (/^https?:\/\/\S+$/.test(v)) (h = `<b>Remote endpoint.</b> Checked over the network: handshake, tool text and registry record. Its code can't be sandboxed.`), (tone = "ok");
       else if (/^fixture:[a-z0-9-]+$/.test(v)) (h = `<b>Bundled test server.</b> One of Preflight's own demo servers.`), (tone = "ok");
       else if (/^(@[\w.-]+\/)?[\w.-]+\/[\w.-]+$/.test(v) || /^@[\w.-]+\/[\w.-]+$/.test(v)) (h = `<b>Looks like an npm package.</b> It will be checked as <code>npm:${esc(v)}</code>.`), (tone = "ok");

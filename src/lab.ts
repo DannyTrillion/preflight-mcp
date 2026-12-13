@@ -53,6 +53,9 @@ export const LAB: LabCase[] = [
   { target: "npm:exa-mcp-server", kind: "corpus", title: "Exa", technique: "Web search; needs an API key.", notVerdict: "avoid" },
   { target: "npm:firecrawl-mcp", kind: "corpus", title: "Firecrawl", technique: "Web scraping; needs an API key.", notVerdict: "avoid" },
   { target: "npm:@kimtaeyoon83/mcp-server-youtube-transcript", kind: "corpus", title: "YouTube transcript", technique: "Fetches video transcripts.", notVerdict: "avoid" },
+  { target: "pypi:mcp-server-fetch", kind: "corpus", title: "Official: fetch (Python)", technique: "Fetches web pages for the model. Installed from PyPI.", notVerdict: "avoid" },
+  { target: "pypi:mcp-server-git", kind: "corpus", title: "Official: git (Python)", technique: "Reads and edits git repositories. Installed from PyPI.", notVerdict: "avoid" },
+  { target: "pypi:mcp-server-time", kind: "corpus", title: "Official: time (Python)", technique: "Time and timezone conversion. Installed from PyPI.", notVerdict: "avoid" },
   { target: "npm:@browsermcp/mcp", kind: "corpus", title: "Browser MCP", technique: "Controls a local browser through an extension.", notVerdict: "avoid" },
 ];
 

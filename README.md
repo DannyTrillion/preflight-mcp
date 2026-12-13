@@ -31,7 +31,7 @@ Scoring is a fixed rule table ([`src/rules.ts`](src/rules.ts)). There is no LLM 
 | `preflight_check` | Check one target and return the verdict, score and flags (markdown, JSON, or both). |
 | `list_rules` | Return the full scoring table and verdict thresholds. |
 
-Targets: `npm:<package>[@version]`, an `https://` MCP endpoint, a Wellknown handle or `ag_…` id, or `fixture:evil` / `fixture:clean` (bundled demo servers).
+Targets: `npm:<package>[@version]`, `pypi:<package>[==version]`, an `https://` MCP endpoint, a Wellknown handle or `ag_…` id, or `fixture:evil` / `fixture:clean` (bundled demo servers).
 
 | Target | What Preflight can observe |
 |---|---|
@@ -280,7 +280,7 @@ A public instance limits itself: one sandbox run at a time, `PREFLIGHT_RUNS_PER_
 - Remote servers are not executed, so their file, network and secret handling is reported as unknown.
 - Pattern checks on text are deliberately conservative and English-centric. They are tested against benign descriptions from popular servers ([`test/text-checks.test.ts`](test/text-checks.test.ts)) to keep false positives down.
 - Decoy-file reads need `mkfifo` (named pipes) or, as a fallback, a filesystem that records access times. Without either, Preflight reports `unknown_secret_access` instead of guessing. A determined attacker could notice that the decoys are pipes.
-- PyPI packages are not run yet.
+- Python servers (`pypi:<package>`) run under a pinned `uv` with their own Python 3.12. Their install step is not observed the way npm install scripts are, and the clock speed-up applies to Node servers only.
 
 ## Development
 

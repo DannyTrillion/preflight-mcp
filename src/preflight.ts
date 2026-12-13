@@ -23,7 +23,11 @@ export function parseTarget(input: string): Target {
     if (!/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/i.test(name)) throw new Error(`"${name}" is not a valid npm package name`);
     return { kind: "npm", input: s, ref: name, version };
   }
-  if (s.startsWith("pypi:")) throw new Error("PyPI packages are not supported yet. Use npm:<package>, an https:// MCP endpoint, or a Wellknown handle.");
+  if (s.startsWith("pypi:")) {
+    const m = /^([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:(?:==|@)([A-Za-z0-9.!+_-]{1,40}))?$/.exec(s.slice(5));
+    if (!m) throw new Error(`"${s.slice(5)}" is not a valid PyPI package name`);
+    return { kind: "pypi", input: s, ref: m[1], version: m[2] };
+  }
   if (s.startsWith("fixture:")) {
     // A bundled package (installed with npm, scripts and all) or a single-file server.
     const pkgDir = path.join(FIXTURE_DIR, "..", "packages", s.slice(8));
@@ -33,7 +37,7 @@ export function parseTarget(input: string): Target {
     return { kind: "file", input: s, ref: file };
   }
   if (/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(s)) return { kind: "wellknown", input: s, ref: s };
-  throw new Error(`Cannot read target "${s}". Use npm:<package>, https://<mcp endpoint>, a Wellknown handle or id (ag_…), or fixture:evil|clean.`);
+  throw new Error(`Cannot read target "${s}". Use npm:<package>, pypi:<package>, https://<mcp endpoint>, a Wellknown handle or id (ag_…), or fixture:evil|clean.`);
 }
 
 export interface PreflightOptions {
@@ -77,13 +81,16 @@ export async function runPreflight(input: string, opts: PreflightOptions = {}): 
   // 2. What to run: a Wellknown handle resolves to its npm package or remote endpoint.
   let runTarget: SandboxTarget | { kind: "remote"; url: string } | null = null;
   if (target.kind === "npm") runTarget = { kind: "npm", name: target.ref, version: target.version };
+  else if (target.kind === "pypi") runTarget = { kind: "pypi", name: target.ref, version: target.version };
   else if (target.kind === "file") runTarget = { kind: "file", path: target.ref };
   else if (target.kind === "remote") runTarget = { kind: "remote", url: target.ref };
   else if (facts.registry?.found) {
     const eps = facts.registry.endpoints ?? [];
     const npm = eps.find((e) => e.url.startsWith("npm:"));
+    const pypi = eps.find((e) => e.url.startsWith("pypi:"));
     const remote = eps.find((e) => /^https?:\/\//.test(e.url) && /mcp/.test(e.type));
     if (npm) runTarget = { kind: "npm", ...splitPackageSpec(npm.url.slice(4)) };
+    else if (pypi) runTarget = { kind: "pypi", name: pypi.url.slice(5).split(/==|@/)[0], version: pypi.url.slice(5).split(/==|@/)[1] };
     else if (remote) runTarget = { kind: "remote", url: remote.url };
     else facts.behaviourSkipped = "The Wellknown record lists no npm package or MCP endpoint to run.";
   }

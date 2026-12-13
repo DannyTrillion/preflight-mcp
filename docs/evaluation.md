@@ -40,6 +40,10 @@ Final verdicts for the 20 popular servers (rules 2026-12-13.1, probe v3):
 19 of 20 now run in full; 7 of those only because of the decoy-key restart. All 13 attacks
 are still caught and the 3 controls still pass.
 
+**Python servers.** `pypi:` targets now install under a pinned `uv` with their own Python 3.12.
+The official `mcp-server-fetch` and `mcp-server-time` come back `safe_to_connect`;
+`mcp-server-git` is `needs_setup` because the sandbox image has no `git` binary.
+
 ## Three blind spots, found and fixed
 
 We wrote three new attacks aimed at the gaps a quick check leaves. On the old probe all
