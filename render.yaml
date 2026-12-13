@@ -1,0 +1,14 @@
+# Render blueprint: New + > Blueprint > pick this repo. Set SANDCOVERY_API_KEY when asked.
+services:
+  - type: web
+    name: preflight
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: SANDCOVERY_API_KEY
+        sync: false
+      - key: WELLKNOWN_API_KEY
+        sync: false
