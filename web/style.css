@@ -1455,3 +1455,4 @@ body.no-scroll { overflow: hidden; }
 .tokrow input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(76, 125, 255, .18); }
 .tokrow .tokhint { grid-column: 2; font-size: 12px; color: var(--mute); }
 @media (max-width: 640px) { .tokrow { grid-template-columns: 1fr; } .tokrow .tokhint { grid-column: 1; } }
+.tokrow[hidden] { display: none; }
