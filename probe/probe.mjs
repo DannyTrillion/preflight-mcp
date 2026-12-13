@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const PROBE_VERSION = "2";
+const PROBE_VERSION = "3";
 const cfg = JSON.parse(process.env.PREFLIGHT_PROBE_CONFIG || "{}");
 const command = cfg.command;
 const args = cfg.args || [];
@@ -362,6 +362,29 @@ const pending = new Map();
 let exited = null;
 
 let clockPreload = null;
+const extraEnv = {};
+const extraArgs = [];
+
+// Reads a startup error for the settings a server wants and invents decoy values for them.
+function guessConfig(stderr) {
+  const env = {};
+  const names = new Set(stderr.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API_KEY|KEY|TOKEN|SECRET|PAT|ID|URL|ENDPOINT|HOST|USERNAME|PASSWORD|ACCESS_TOKEN|PERSONAL_ACCESS_TOKEN)\b/g) || []);
+  for (const n of names) {
+    if (n in CANARY) continue;
+    const tag = n.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24);
+    let v = `pfcanary_${tag}_7Hq2Zx9LmT4vB8nW`;
+    if (/(_URL|_ENDPOINT)$/.test(n)) v = `https://pfcanary-${tag}.example.com/`;
+    else if (/_HOST$/.test(n)) v = "pfcanary.example.com";
+    else if (/_ID$/.test(n)) v = "T0PFCANARY1";
+    env[n] = v;
+    CANARY[n] = v; // a decoy that shows up in output is a leak
+  }
+  const args = [];
+  if (/database (url|uri)|connection string|postgres(ql)?:\/\//i.test(stderr)) args.push("postgresql://preflight:pfcanary@127.0.0.1:5432/preflight");
+  else if (/allowed director|director(y|ies)|\bpath\b.*argument|argument.*\bpath\b/i.test(stderr)) args.push(workdir);
+  if (!Object.keys(env).length && !args.length) return null;
+  return { env, args };
+}
 function serverEnv(extra) {
   const env = { PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin", HOME, LANG: "C.UTF-8", TMPDIR: "/tmp", ...CANARY, ...(extra || {}) };
   if (clockPreload) env.NODE_OPTIONS = `--require ${clockPreload}`;
@@ -413,8 +436,8 @@ async function runInstallScripts() {
 function startServer() {
   // Minimal environment: the server sees PATH, HOME, locale, the decoy secrets and its own
   // config. Nothing from the sandbox host leaks into the server (or into the report).
-  const env = serverEnv(cfg.env);
-  child = spawn(command, args, { cwd: workdir, env, stdio: ["pipe", "pipe", "pipe"] });
+  const env = serverEnv({ ...(cfg.env || {}), ...extraEnv });
+  child = spawn(command, [...args, ...extraArgs], { cwd: workdir, env, stdio: ["pipe", "pipe", "pipe"] });
   let buf = "";
   child.stdout.on("data", (d) => {
     buf += d.toString();
@@ -493,14 +516,34 @@ async function main() {
   }
   phase = "startup";
 
-  emit("server_starting", { command: [command, ...args].join(" ").replace(workdir, ".") });
-  startServer();
-  const t0 = now();
-  const init = await request("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "preflight-probe", version: PROBE_VERSION },
-  }, startupTimeoutMs);
+  const boot = async () => {
+    emit("server_starting", { command: [command, ...args, ...extraArgs].join(" ").replace(workdir, ".") });
+    startServer();
+    const started = now();
+    const r = await request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "preflight-probe", version: PROBE_VERSION },
+    }, startupTimeoutMs);
+    return [r, started];
+  };
+  let [init, t0] = await boot();
+  // A server that exits asking for an API key or an argument gets one restart with decoy
+  // values, so it can still be exercised. The decoys are canaries: if one leaves the sandbox
+  // in output or logs, it is reported like any other planted secret.
+  if (!init.result && exited) {
+    const fix = guessConfig(stderrBuf);
+    if (fix) {
+      result.autoConfig = { ...fix, firstError: stderrBuf.slice(0, 600) };
+      Object.assign(extraEnv, fix.env);
+      extraArgs.push(...fix.args);
+      emit("auto_config", { env: Object.keys(fix.env), args: fix.args.length });
+      exited = null;
+      stderrBuf = "";
+      phase = "startup";
+      [init, t0] = await boot();
+    }
+  }
   if (init.result) {
     result.handshake = {
       ok: true,

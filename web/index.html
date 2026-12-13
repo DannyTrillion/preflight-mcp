@@ -70,7 +70,19 @@
       setTimeout(window.__preDone, 3000);
     })();
   </script>
-  <div class="bg" aria-hidden="true"><div class="bg-beam"></div></div>
+  <div class="bg" aria-hidden="true">
+    <div class="bg-aurora"></div>
+    <div class="bg-dots"></div>
+    <div class="bg-beam"></div>
+    <svg class="bg-paths" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMin slice">
+      <path id="fp1" class="hi" d="M-40 520 C 300 380, 560 160, 800 150 S 1300 300, 1660 120"/>
+      <path d="M-40 640 C 380 520, 620 330, 900 300 S 1380 420, 1660 300"/>
+      <path d="M-40 300 C 260 240, 520 90, 760 70 S 1200 110, 1660 -20"/>
+      <circle r="2.4"><animateMotion dur="16s" repeatCount="indefinite" rotate="auto"><mpath href="#fp1"/></animateMotion></circle>
+    </svg>
+    <div class="bg-vignette"></div>
+    <div class="bg-grain2"></div>
+  </div>
 
   <header class="island-wrap">
     <nav class="island" id="island" aria-label="Main">
@@ -113,7 +125,7 @@
 
   <footer class="foot">
     <div class="foot-in">
-      <div class="foot-brand">Preflight <span class="muted">· built for Agent Stack 48</span> <a href="#" class="foot-help" data-tour>How it works</a></div>
+      <div class="foot-brand">Preflight <span class="muted">· built for Agent Stack 48</span> <a href="#" class="foot-help" data-tour>How it works</a><button class="foot-pip" id="pipToggle" type="button">Hide Pip</button></div>
       <div class="muted">Isolation by <a href="https://www.sandcovery.com" target="_blank" rel="noopener">Sandcovery</a> · registry by <a href="https://wellknown.network" target="_blank" rel="noopener">Wellknown</a> · hosted on <a href="https://boxlite.ai" target="_blank" rel="noopener">BoxLite</a></div>
       <div class="muted small">A risk signal from automated runs, not a guarantee. Deterministic rules, no LLM in the verdict.</div>
     </div>

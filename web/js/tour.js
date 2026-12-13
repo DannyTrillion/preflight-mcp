@@ -1,6 +1,7 @@
 // First-visit guide: four short steps that explain what Preflight is, how a check works,
 // how to read a verdict, and where to start. Reopen any time with the ? button or the ? key.
 import { $, $$ } from "./util.js";
+import { createPip } from "./pip.js";
 
 const KEY = "pf.tour.v1";
 
@@ -30,11 +31,12 @@ const STEPS = [
   },
   {
     eyebrow: "Reading a verdict",
-    title: "Three answers, each with evidence.",
-    body: "Every report ends in one of three verdicts and a risk score from 0 to 100. Each flag links to exactly what was seen: the file opened, the address contacted or the hidden text, decoded.",
+    title: "Four answers, each with evidence.",
+    body: "Every report ends in one of four verdicts and a risk score from 0 to 100. Each flag links to exactly what was seen: the file opened, the address contacted or the hidden text, decoded.",
     verdicts: [
       ["safe_to_connect", "Safe to connect", "Nothing suspicious was observed in this run."],
-      ["use_with_limits", "Use with limits", "Something needs a look. Keep approval prompts on."],
+      ["use_with_limits", "Use with limits", "A real concern was found. Keep approval prompts on."],
+      ["needs_setup", "Needs setup", "It would not start without its keys. Add test keys, check again."],
       ["avoid", "Avoid", "It did something dangerous. Do not connect it."],
     ],
   },
@@ -74,6 +76,7 @@ export function openTour(go, startAt = 0) {
     <div class="tour-scrim" data-close></div>
     <div class="tour-card">
       <div class="tour-top">
+        <div class="tour-pip" id="tourPip"></div>
         <div class="tour-prog">${STEPS.map((_, i) => `<button class="seg" data-go="${i}" aria-label="Step ${i + 1}"><i></i></button>`).join("")}</div>
         <button class="tour-skip" data-close>Skip <kbd>esc</kbd></button>
       </div>
@@ -91,6 +94,7 @@ export function openTour(go, startAt = 0) {
   requestAnimationFrame(() => el.classList.add("in"));
 
   const view = $(".tour-view", el);
+  const tourPip = createPip($("#tourPip", el), { size: 34 });
   let i = -1;
 
   function stepHtml(s) {
@@ -115,6 +119,7 @@ export function openTour(go, startAt = 0) {
     i = n;
     view.style.setProperty("--dir", dir);
     view.innerHTML = stepHtml(STEPS[n]);
+    tourPip.mood(["idle", "think", "safe", "idle"][n] ?? "idle");
     $$(".seg", el).forEach((b, k) => {
       b.classList.toggle("done", k < n);
       b.classList.toggle("on", k === n);

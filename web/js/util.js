@@ -4,8 +4,8 @@ export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export const VERDICT = { avoid: "Avoid", use_with_limits: "Use with limits", safe_to_connect: "Safe to connect" };
-export const VCOLOR = { avoid: "var(--bad)", use_with_limits: "var(--warn)", safe_to_connect: "var(--safe)" };
+export const VERDICT = { avoid: "Avoid", use_with_limits: "Use with limits", needs_setup: "Needs setup", safe_to_connect: "Safe to connect" };
+export const VCOLOR = { avoid: "var(--bad)", use_with_limits: "var(--warn)", needs_setup: "var(--accent-hi)", safe_to_connect: "var(--safe)" };
 
 export const ICON = {
   check: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>`,

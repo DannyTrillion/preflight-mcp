@@ -141,8 +141,8 @@ export function createSchematic(host) {
     netEmpty.remove();
     if (net.some((n) => n.remote === remote) || net.length >= 4) return;
     const y = 124 + net.length * 42;
-    const bad = phase !== "calls" && phase !== "install";
-    const sub = phase === "calls" ? "during a tool call" : phase === "install" ? "from an install script" : phase === "idle" ? "idle · unprompted" : `${phase} · before any tool call`;
+    const bad = phase === "startup" || phase === "idle";
+    const sub = phase === "calls" ? "during a tool call" : phase === "list" ? "while listing tools" : phase === "install" ? "from an install script" : phase === "idle" ? "idle · unprompted" : `${phase} · before any tool call`;
     const g = node(700, y, 220, 32, remote, sub);
     g.classList.add(bad ? "bad" : "warn");
     const w = wire(curve(SRV.x + SRV.w, 200, 700, y + 16), bad ? "bad" : "warn");
@@ -341,7 +341,7 @@ export function createChecklist(host) {
       if (e.type === "call_done") (calls++, e.ok && callsOk++, set("calls", "run", `${callsOk}/${calls} ok`));
       if (e.type === "decoy_read") set("decoys", "bad", e.file);
       if (e.type === "secret_leak") set("secrets", "bad", e.canary);
-      if (e.type === "connection") set("network", e.phase === "calls" || e.phase === "install" ? "warn" : "bad", e.remote);
+      if (e.type === "connection") set("network", e.phase === "startup" || e.phase === "idle" ? "bad" : "warn", e.remote);
       if (e.type === "file_write") set("files", PERSIST.test(e.file) ? "bad" : "warn", e.file);
     },
     finish(ok) {

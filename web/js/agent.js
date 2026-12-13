@@ -1,4 +1,5 @@
 // Agent demo: the browser is a real MCP client talking JSON-RPC to this server's /mcp.
+import { createPip, explain, moodFor } from "./pip.js";
 // The agent's lines are scripted; every tool call and result is real.
 import { $, $$, esc, ICON, VERDICT, jsonHtml, sleep } from "./util.js";
 
@@ -41,6 +42,7 @@ export function renderAgent(app) {
         <span class="eyebrow">Agent demo · live MCP</span>
         <h1 class="h2" style="margin-top:14px;font-size:clamp(34px,4.6vw,58px)">An agent that checks first. <em>Live over MCP.</em></h1>
         <p class="lede" style="margin-top:14px">This page is an MCP client. It opens a session with this server's own <code>/mcp</code> endpoint and calls <code>discover_servers</code> and <code>preflight_check</code> like any agent would. The agent's lines are scripted; every tool call and result on the right is real.</p>
+        <div class="agent-pip" id="agentPip"></div>
       </div>
     </div>
     <div class="scenarios" id="scn">${Object.entries(SCENARIOS)
@@ -53,6 +55,7 @@ export function renderAgent(app) {
       <div class="panel wire-log"><div class="panel-head"><span class="t">MCP wire · JSON-RPC</span><span class="r"><code class="small muted">POST ${esc(location.origin)}/mcp</code></span></div><div class="ls" id="wire"><div class="empty">Messages appear here as the agent talks to Preflight.</div></div></div>
     </div>
   </div>`;
+  const agentPip = createPip($("#agentPip", app), { size: 44, compact: true }).say("This is a real AI agent talking to me over MCP. Pick a scenario: watch it ask me before it connects to anything new, and do what I say.", "idle");
 
   const chat = $("#chat", app);
   const wire = $("#wire", app);
@@ -206,6 +209,7 @@ export function renderAgent(app) {
       }
       if (!ok()) return;
       const bad = rep.flags.filter((f) => f.severity === "critical" || f.severity === "high");
+      agentPip?.say(explain(rep), moodFor(rep.verdict));
       card.done(
         `<div class="vcard"><div class="vv ${esc(rep.verdict)}">${VERDICT[rep.verdict]}</div><div class="vs">${rep.score}<span class="muted small"> /100</span></div>
           ${bad.length ? `<ul>${bad.slice(0, 5).map((f) => `<li>${esc(f.title)}</li>`).join("")}${bad.length > 5 ? `<li>+${bad.length - 5} more</li>` : ""}</ul>` : ""}
@@ -219,6 +223,12 @@ export function renderAgent(app) {
           "agent",
           `<p>I'm not connecting to <b>${esc(sc.label)}</b>. In the sandbox it ${bad.slice(0, 3).map((f) => esc(f.title.toLowerCase())).join(", ")}. On your machine those would have been your real keys.</p>
           <div class="decision no">${ICON.stop}<span>Connection refused · verdict avoid · ${rep.score}/100</span></div>`,
+        );
+      } else if (rep.verdict === "needs_setup") {
+        say(
+          "agent",
+          `<p><b>${esc(sc.label)}</b> wouldn't start without its settings, so it couldn't be fully checked. I won't connect it yet: give me a test key and I'll check it again.</p>
+          <div class="decision" style="background:rgba(76,125,255,.08);color:#cdd9ff;border:1px solid rgba(76,125,255,.3)">${ICON.bang.replace('viewBox="0 0 16 16"', 'viewBox="0 0 16 16" width="20" height="20"')}<span>Not connected yet · verdict needs setup · ${rep.score}/100</span></div>`,
         );
       } else if (rep.verdict === "use_with_limits") {
         say(

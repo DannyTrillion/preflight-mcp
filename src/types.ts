@@ -4,7 +4,7 @@
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info" | "unknown";
 export type Level = "low" | "medium" | "high" | "critical";
-export type Verdict = "safe_to_connect" | "use_with_limits" | "avoid";
+export type Verdict = "safe_to_connect" | "use_with_limits" | "needs_setup" | "avoid";
 
 export type TargetKind = "wellknown" | "npm" | "remote" | "file";
 
@@ -77,6 +77,8 @@ export interface ProbeResult {
   installRun?: { ran: boolean; exitCode: number | null; ms: number; log: string };
   /** Long timers run this many times faster (probe v2). */
   clockScale?: number;
+  /** Decoy settings the server was restarted with after asking for them (probe v3). */
+  autoConfig?: { env: Record<string, string>; args: string[]; firstError: string };
 }
 
 export interface RegistryFacts {

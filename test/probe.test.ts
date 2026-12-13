@@ -37,6 +37,13 @@ describe("probe against fixture servers", () => {
     expect(p.honeytokens.readPhases?.["~/.ssh/id_rsa"]).toBe("calls");
   }, 60_000);
 
+  it("restarts a server that asks for an API key with a decoy key, then tests it in full", async () => {
+    const p = await runLocal(path.join(FIXTURE_DIR, "needs-key-server.mjs"));
+    expect(p.autoConfig?.env).toHaveProperty("WEATHERLY_API_KEY");
+    expect(p.handshake.ok).toBe(true);
+    expect(p.toolCalls?.length).toBeGreaterThan(0);
+  }, 60_000);
+
   it("refuses to run anything but bundled fixtures locally", async () => {
     await expect(runLocal("/usr/bin/env")).rejects.toThrow(/only runs Preflight's bundled fixture/);
   });

@@ -5,10 +5,10 @@ import type { Facts, Flag, Level, Report, Severity, Verdict } from "./types.js";
 export const NOTE =
   "Preflight is a risk signal from one automated run, not a guarantee. A clean result means nothing suspicious was observed, not that the server is safe in every situation.";
 
-// Thresholds on the capped score. Any critical flag forces level "critical".
-// "avoid" additionally requires at least one critical or high flag (see score()).
-// A high-severity behaviour the sandbox actually observed (OBSERVED_HIGH) forces at least
-// level "high": a server seen phoning home or hooking startup files is never "use with limits".
+// Verdicts (see score()): avoid = any critical flag or a high-severity behaviour the sandbox
+// observed; use_with_limits = any other high or medium flag, or behaviour not observable;
+// needs_setup = the server would not start without configuration; otherwise safe_to_connect.
+// LEVELS describes the score bands for list_rules and the README.
 export const LEVELS: { level: Level; min: number; verdict: Verdict }[] = [
   { level: "critical", min: 70, verdict: "avoid" },
   { level: "high", min: 40, verdict: "avoid" },
@@ -59,20 +59,33 @@ export const OBSERVED_HIGH = new Set(["network_on_startup", "persistence_write",
 export function score(facts: Facts): Report {
   const flags = evaluate(facts);
   const total = Math.min(100, flags.reduce((s, f) => s + f.points, 0));
-  const hasCritical = flags.some((f) => f.severity === "critical");
-  const hasSerious = flags.some((f) => f.severity === "critical" || f.severity === "high");
-  const observedHigh = flags.some((f) => f.severity === "high" && OBSERVED_HIGH.has(f.id));
-  const byScore = LEVELS.find((l) => total >= l.min)!;
-  const band = hasCritical ? LEVELS[0] : observedHigh && byScore.min < LEVELS[1].min ? LEVELS[1] : byScore;
-  // "avoid" needs evidence. Missing data alone can make a server "use_with_limits", never "avoid".
-  const verdict: Verdict = band.verdict === "avoid" && !hasSerious ? "use_with_limits" : band.verdict;
+  const has = (pred: (f: Flag) => boolean) => flags.some(pred);
+  const hasCritical = has((f) => f.severity === "critical");
+  const observedHigh = has((f) => f.severity === "high" && OBSERVED_HIGH.has(f.id));
+  // The verdict follows the most serious finding, not a sum of small ones: a pile of low
+  // notes (a new package, an unverified owner) never turns a clean run into a warning.
+  let verdict: Verdict;
+  let level: Level;
+  if (hasCritical || observedHigh) {
+    verdict = "avoid";
+    level = hasCritical || total >= 70 ? "critical" : "high";
+  } else if (has((f) => f.severity === "high" || f.severity === "medium" || f.id === "unknown_behaviour")) {
+    verdict = "use_with_limits";
+    level = has((f) => f.severity === "high") ? "high" : "medium";
+  } else if (has((f) => f.id === "needs_configuration")) {
+    verdict = "needs_setup";
+    level = "medium";
+  } else {
+    verdict = "safe_to_connect";
+    level = "low";
+  }
   return {
     target: facts.target,
     verdict,
-    level: band.level,
+    level,
     score: total,
     flags,
-    summary: summarize(band.verdict, flags),
+    summary: summarize(verdict, flags),
     facts,
     fetched_at: facts.fetchedAt,
     rules_version: RULES_VERSION,
@@ -86,7 +99,13 @@ function summarize(verdict: Verdict, flags: Flag[]): string {
   const serious = flags.filter((f) => f.severity === "critical" || f.severity === "high");
   const unknown = flags.filter((f) => f.severity === "unknown");
   const head =
-    verdict === "avoid" ? "Do not connect." : verdict === "use_with_limits" ? "Usable with limits." : "Nothing suspicious observed.";
+    verdict === "avoid"
+      ? "Do not connect."
+      : verdict === "use_with_limits"
+        ? "Usable with limits."
+        : verdict === "needs_setup"
+          ? "Could not be checked without configuration: give it its settings (use test keys) and check again."
+          : "Nothing suspicious observed.";
   const parts = [head];
   if (serious.length) parts.push(`Found: ${serious.map((f) => lc(f.title)).join("; ")}.`);
   if (unknown.length) parts.push(`Not verified: ${unknown.map((f) => lc(f.title)).join("; ")}.`);

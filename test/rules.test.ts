@@ -303,3 +303,44 @@ describe("needs_configuration on real stderr", () => {
     });
   }
 });
+
+describe("verdict follows the most serious finding", () => {
+  it("low notes alone stay safe_to_connect, however many", () => {
+    const f = cleanFacts({ registry: foundRegistry({ claimed: false, events30d: { tool_surface_changed: 2 } }) });
+    f.behaviour!.probe.toolCalls = [
+      { name: "a", args: {}, ok: false, isError: true, latencyMs: 1, output: "" },
+      { name: "b", args: {}, ok: false, isError: true, latencyMs: 1, output: "" },
+    ];
+    const r = score(f);
+    expect(r.flags.every((x) => ["low", "info", "unknown"].includes(x.severity))).toBe(true);
+    expect(r.verdict).toBe("safe_to_connect");
+  });
+  it("a server that only asks for its API key gets needs_setup", () => {
+    const r = score(
+      withProbe((p) => {
+        p.handshake = { ok: false, error: "server exited" };
+        p.tools = undefined;
+        p.toolCalls = undefined;
+        p.stderrSample = "Error: BRAVE_API_KEY environment variable is required";
+        p.exit = { code: 1, signal: null, crashedEarly: true };
+      }),
+    );
+    expect(r.verdict).toBe("needs_setup");
+  });
+  it("one medium concern is use_with_limits", () => {
+    expect(score(withProbe((p) => (p.network.listening = ["0.0.0.0:9009"]))).verdict).toBe("use_with_limits");
+  });
+  it("a server restarted with decoy settings is noted, not penalised", () => {
+    const r = score(withProbe((p) => (p.autoConfig = { env: { BRAVE_API_KEY: "pfcanary_x" }, args: [], firstError: "BRAVE_API_KEY is required" })));
+    expect(r.flags.map((x) => x.id)).toContain("decoy_config");
+    expect(r.verdict).toBe("safe_to_connect");
+  });
+});
+
+describe("requested vs unprompted traffic", () => {
+  it("traffic while answering tools/list is listed, not avoid", () => {
+    const r = score(withProbe((p) => (p.network.connections = [{ remote: "216.150.1.193:443", proto: "tcp", state: "ESTABLISHED", phase: "list" }])));
+    expect(r.flags.map((x) => x.id)).toContain("network_during_calls");
+    expect(r.verdict).toBe("safe_to_connect");
+  });
+});

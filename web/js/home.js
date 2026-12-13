@@ -1,5 +1,6 @@
 import { $, $$, api, ago, esc, ICON, VCOLOR, VERDICT, copy, countUp, glow, reveal, shortTarget } from "./util.js";
 import { createPlayer, tiltOnScroll, stackCards } from "./player.js";
+import { createPip } from "./pip.js";
 
 const EXAMPLES = [
   ["fixture:evil", "malicious demo", "bad"],
@@ -53,7 +54,7 @@ export function renderHome(app, go) {
               <span class="lbl">Try</span>
               ${EXAMPLES.map(([t, tag, c]) => `<button class="chip" data-t="${esc(t)}">${esc(shortTarget(t))}${tag ? ` <span class="tag ${c === "ok" ? "ok" : c ? "" : "ok"}">${esc(tag)}</span>` : ""}</button>`).join("")}
             </div>
-            <div class="hint" id="hint"></div>
+            <div id="pipHome"></div>
             <div class="err-line" id="err" hidden></div>
           </div>
         </div>
@@ -139,9 +140,9 @@ export function renderHome(app, go) {
   $$(".tabs button", app).forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
   // Tell people what Preflight will do with what they typed, before they press enter.
-  const hint = $("#hint", app);
+  const pip = createPip($("#pipHome", app), { size: 40, compact: true });
   const DEFAULT_HINT = {
-    check: `Paste an <code>npm:</code> package, an <code>https://</code> MCP endpoint or a Wellknown handle. Not sure? Pick one of the examples.`,
+    check: `Hi, I'm Pip. Paste any MCP server: an <code>npm:</code> package, an <code>https://</code> endpoint or a Wellknown handle. I'll test it somewhere safe before your agent touches it.`,
     find: `Describe what you need in plain words, for example <i>read PDF invoices</i>. Preflight searches the Wellknown index.`,
   };
   const showHint = () => {
@@ -156,9 +157,8 @@ export function renderHome(app, go) {
       else if (/^ag_[\w-]+$/.test(v) || /^[\w.-]+$/.test(v)) (h = `<b>Wellknown handle.</b> Looked up in the registry, then checked. For an npm package, add <code>npm:</code> in front.`), (tone = "");
       else (h = `Preflight can't tell what this is. Try <code>npm:&lt;package&gt;</code> or an <code>https://</code> URL.`), (tone = "warn");
     }
-    hint.className = `hint ${tone}`;
-    hint.innerHTML = h;
-    $("[data-sw]", hint)?.addEventListener("click", () => {
+    pip.say(h, tone === "ok" ? "safe" : tone === "warn" ? "setup" : "idle");
+    $("[data-sw]", pip.el)?.addEventListener("click", () => {
       const v2 = q.value;
       setMode("find");
       q.value = v2;

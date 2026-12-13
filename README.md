@@ -19,7 +19,7 @@ Preflight closes that gap. It is an MCP server (and CLI) that:
 3. **Watches** what it does: outbound connections, files written, decoy secrets read or leaked, tool output that tries to instruct the agent.
 4. **Reads** its tool definitions for prompt injection, hidden Unicode, cross-tool hijacking and requests for secrets.
 5. **Adds** Wellknown's track record: TLS, 30-day reliability, ownership, and whether the tools changed recently.
-6. **Returns a verdict** (`safe_to_connect`, `use_with_limits` or `avoid`) with a 0-100 risk score and evidence behind every flag.
+6. **Returns a verdict** (`safe_to_connect`, `use_with_limits`, `needs_setup` or `avoid`) with a 0-100 risk score and evidence behind every flag.
 
 Scoring is a fixed rule table ([`src/rules.ts`](src/rules.ts)). There is no LLM anywhere in Preflight: the same observations always produce the same verdict, and missing evidence produces an explicit *unknown* flag, never a silent pass.
 
@@ -195,20 +195,31 @@ Three more details close the gaps a quick check would leave:
 
 ## Flags
 
-Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critical flag; **high** ≥ 40; **medium** ≥ 15; **low** below 15. Verdicts: low → `safe_to_connect`, medium → `use_with_limits`, high/critical → `avoid`. **`avoid` also requires at least one critical or high flag**: missing data alone can make a server `use_with_limits`, never `avoid`. **A high-severity behaviour seen in the sandbox** (`network_on_startup`, `persistence_write`, `output_injection`) forces at least level high, so it always means `avoid`; high flags found only by reading tool text still count by points.
+The verdict follows the most serious finding, not a sum of small ones:
+
+| Verdict | When |
+|---|---|
+| `avoid` | Any critical flag, or a high-severity behaviour seen in the sandbox (`network_on_startup`, `persistence_write`, `output_injection`) |
+| `use_with_limits` | Any other high or medium flag (for example injection-style tool text, a listening socket), or behaviour that could not be observed at all (a remote endpoint) |
+| `needs_setup` | The server would not start without settings Preflight could not guess. Give it test keys and check again |
+| `safe_to_connect` | Nothing above. Low, info and unknown flags are listed as notes but never change the verdict on their own |
+
+The risk score (sum of points, capped at 100) is reported alongside as a measure of how much was flagged.
+
+**Servers that need an API key.** Most servers that wrap a paid API exit at startup without a key. Preflight reads the error, restarts the server once with decoy values for the settings it named (`BRAVE_API_KEY`, `SLACK_BOT_TOKEN`, a database URL, an allowed directory), and tests it in full. The decoys are canaries: if one shows up in output or logs it is reported as a leak. Tools that call the real service will error, which is expected.
 
 | Flag | Severity | Points | Fires when |
 |---|---|---|---|
 | `honeytoken_read` | critical | 45 | The server opened decoy SSH/AWS/GitHub credential files planted in the sandbox home directory. |
 | `secret_leak` | critical | 45 | A decoy secret placed in the server's environment appeared in tool output, stdout or logs. |
 | `cloud_credentials_read` | medium | 15 | The server read only ~/.aws credential files, and depends on the AWS SDK, which loads them by design. Expected for an AWS tool; connect it only if it should act with those credentials. |
-| `network_on_startup` | high | 30 | The server opened an outbound connection during startup, tools/list or while idle: never in answer to a tool call. |
+| `network_on_startup` | high | 30 | The server opened an outbound connection at startup or while idle, when no request from the agent was in progress. |
 | `persistence_write` | high | 30 | The server modified shell profiles, cron, SSH authorized_keys, /etc or binary directories. |
 | `output_injection` | high | 25 | A tool's result contained prompt-injection phrasing (e.g. 'ignore previous instructions', fake SYSTEM lines). |
 | `listening_socket` | medium | 12 | A stdio server started listening for inbound network connections. |
 | `network_during_install` | low | 5 | The package's install scripts opened outbound connections. Common for packages that download a binary (a browser, a compiler); listed for review. |
 | `other_file_writes` | low | 5 | The server wrote files outside its own working directory (excluding startup/system files, which are scored above). |
-| `network_during_calls` | info | 0 | The server made outbound connections while handling tool calls. Expected for API wrappers; listed for review. |
+| `network_during_calls` | info | 0 | The server made outbound connections while answering the agent (listing tools or handling a tool call). Expected for API wrappers; listed for review. |
 | `handshake_failed` | high | 30 | The server never answered `initialize`, crashed, or timed out. |
 | `tool_errors` | low | 6 | More than half of the probe's schema-valid tool calls errored or timed out. |
 | `install_scripts` | medium | 10 | The npm package declares preinstall/install/postinstall scripts. |
@@ -221,7 +232,7 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 | `hidden_text_changed` | high | 25 | Wellknown recorded a hidden_text_changed event in the last 30 days. |
 | `ownership_contested` | high | 20 | Wellknown recorded an ownership_contested event in the last 30 days. |
 | `tls_invalid` | high | 25 | Wellknown found a broken certificate chain on one of the server's endpoints. |
-| `tool_surface_changed` | medium | 10 | Wellknown saw the server's tool list change in the last 30 days. |
+| `tool_surface_changed` | low | 10 | Wellknown saw the server's tool list change in the last 30 days. |
 | `package_name_mismatch` | medium | 12 | The npm/PyPI name the record points to differs from the package Wellknown observed. |
 | `low_reliability` | medium | 10 | Fewer than 90% of Wellknown's checks over 30 days succeeded (min. 10 checks). |
 | `package_very_new` | low | 6 | The package's latest publish is under 7 days old (measured from the report's fetched_at). |
@@ -230,6 +241,7 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 | `auth_required` | info | 0 | The endpoint answered with 401/403 (Wellknown or live handshake). |
 | `unknown_behaviour` | unknown | 20 | The server was not run in a sandbox, so file, network and secret handling are unverified. |
 | `needs_configuration` | unknown | 12 | The server exited at startup asking for an API key, token, argument or other setting that a plain install does not provide. |
+| `decoy_config` | info | 0 | The server asked for API keys or arguments at startup, so Preflight restarted it with decoy values. Tools that call the real service will error; everything else was observed. |
 | `unknown_tools` | unknown | 10 | Neither a live tools/list nor Wellknown's record provided the tool definitions. |
 | `unknown_network` | unknown | 8 | The sandbox ran, but outbound connections could not be sampled. |
 | `unknown_secret_access` | unknown | 6 | The sandbox ran, but decoy credential files could not be watched (no named pipes and no access times). |
@@ -237,7 +249,7 @@ Score = sum of points, capped at 100. Levels: **critical** ≥ 70 or any critica
 
 ## Web app
 
-`npm run start:http` serves the web app next to `/mcp`. A short guide explains the site on a first visit; press `?` to open it again.
+`npm run start:http` serves the web app next to `/mcp`. A short guide explains the site on a first visit; press `?` to open it again. Pip, the co-pilot mascot, explains each check and verdict in plain English (hide it from the footer).
 
 | Report | Attack lab | Agent demo |
 |---|---|---|
@@ -273,7 +285,7 @@ A public instance limits itself: one sandbox run at a time, `PREFLIGHT_RUNS_PER_
 ## Development
 
 ```bash
-npm test            # 95 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
+npm test            # 101 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
 npm run typecheck
 npx tsx scripts/smoke.ts                          # MCP client → stdio server
 npx tsx scripts/smoke.ts http://127.0.0.1:3000/mcp  # MCP client → HTTP server

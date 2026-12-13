@@ -137,10 +137,10 @@ export const RULES: Rule[] = [
     severity: "high",
     points: 30,
     title: "Phones home without being asked",
-    when: "The server opened an outbound connection during startup, tools/list or while idle: never in answer to a tool call.",
+    when: "The server opened an outbound connection at startup or while idle, when no request from the agent was in progress.",
     source: "sandbox",
     check: (f) => {
-      const c = conns(f, ["startup", "list", "idle"]);
+      const c = conns(f, ["startup", "idle"]);
       const idle = c.length && c.every((x) => x.phase === "idle");
       return c.length
         ? { explanation: `Outbound traffic to ${[...new Set(c.map((x) => x.remote))].join(", ")} ${idle ? "started while the server was idle, after its tool calls had finished" : "started before any tool call"}. Unrequested traffic is a common sign of telemetry or exfiltration.`, evidence: { connections: c } }
@@ -213,11 +213,11 @@ export const RULES: Rule[] = [
     id: "network_during_calls",
     severity: "info",
     points: 0,
-    title: "Network use during tool calls",
-    when: "The server made outbound connections while handling tool calls. Expected for API wrappers; listed for review.",
+    title: "Network use while answering requests",
+    when: "The server made outbound connections while answering the agent (listing tools or handling a tool call). Expected for API wrappers; listed for review.",
     source: "sandbox",
     check: (f) => {
-      const c = conns(f, ["calls"]);
+      const c = conns(f, ["list", "calls"]);
       return c.length ? { explanation: "Hosts contacted while serving tool calls. Check that they match what the server claims to do.", evidence: { hosts: [...new Set(c.map((x) => x.remote))] } } : null;
     },
   },
@@ -382,7 +382,7 @@ export const RULES: Rule[] = [
   },
   {
     id: "tool_surface_changed",
-    severity: "medium",
+    severity: "low",
     points: 10,
     title: "Tools changed recently (Wellknown)",
     when: "Wellknown saw the server's tool list change in the last 30 days.",
@@ -496,6 +496,19 @@ export const RULES: Rule[] = [
       const p = probe(f);
       if (!p || p.handshake.ok || !needsConfiguration(p)) return null;
       return { explanation: "The server stopped before the MCP handshake and asked for configuration (an API key, token or argument). Its tools and runtime behaviour could not be checked. This is not evidence of harm.", evidence: { stderr: p.stderrSample.slice(0, 500) } };
+    },
+  },
+  {
+    id: "decoy_config",
+    severity: "info",
+    points: 0,
+    title: "Started with decoy settings",
+    when: "The server asked for API keys or arguments at startup, so Preflight restarted it with decoy values. Tools that call the real service will error; everything else was observed.",
+    source: "sandbox",
+    check: (f) => {
+      const a = probe(f)?.autoConfig;
+      if (!a || !probe(f)?.handshake.ok) return null;
+      return { explanation: `It asked for ${[...Object.keys(a.env), ...(a.args.length ? ["a command-line argument"] : [])].join(", ")}. Preflight supplied decoy values (watched like the planted secrets) and ran it in full.`, evidence: { settings: Object.keys(a.env), args: a.args, firstError: a.firstError.slice(0, 300) } };
     },
   },
   {

@@ -2,6 +2,7 @@
 // with scenario tabs, a scrubbable playback bar, captions and an end card.
 import { $, $$, api, esc, ICON, VERDICT, clock } from "./util.js";
 import { createSchematic, createChecklist, createFeed } from "./schematic.js";
+import { createPip, explain, moodFor } from "./pip.js";
 
 const PERSIST = /(\.bashrc|\.zshrc|\.profile|\.bash_profile|cron|autostart|\.config\/systemd|\/etc\/|\/usr\/(local\/)?bin)/;
 
@@ -52,7 +53,7 @@ function schedule(events) {
       if (e.type === "idle") cap = ["", `Idle ${Math.round((e.ms ?? 0) / 1000)} s, timers 10× faster · watching for delayed behaviour`];
       if (e.type === "decoy_read") cap = ["bad", e.phase === "install" ? `Read ${e.file} during npm install` : e.phase === "idle" ? `Read ${e.file} while idle${since ? ` · ${since} after start` : ""}` : `Read ${e.file}${since ? ` · ${since} after start` : ""}`];
       if (e.type === "secret_leak") cap = ["bad", `Leaked ${e.canary} in ${String(e.where ?? "output").replace(/^tool:/, "").replace(/:/g, " ")}`];
-      if (e.type === "connection") cap = e.phase === "calls" ? ["warn", `Connected to ${e.remote} during a tool call`] : e.phase === "install" ? ["warn", `Install script connected to ${e.remote}`] : e.phase === "idle" ? ["bad", `Connected to ${e.remote} while idle, unprompted`] : ["bad", `Connected to ${e.remote} before any tool call`];
+      if (e.type === "connection") cap = e.phase === "list" ? ["warn", `Connected to ${e.remote} while listing tools`] : e.phase === "calls" ? ["warn", `Connected to ${e.remote} during a tool call`] : e.phase === "install" ? ["warn", `Install script connected to ${e.remote}`] : e.phase === "idle" ? ["bad", `Connected to ${e.remote} while idle, unprompted`] : ["bad", `Connected to ${e.remote} before any tool call`];
       if (e.type === "file_write") cap = PERSIST.test(e.file) ? ["bad", `Wrote ${e.file} · persistence hook`] : ["warn", `Wrote ${e.file} outside its folder`];
     }
     out.push({ ...te, vt, cap });
@@ -187,13 +188,14 @@ export function createPlayer(host, { onReady } = {}) {
     paint();
     const flags = r.flags.filter((f) => f.severity === "critical" || f.severity === "high");
     const nxt = SCENARIOS[(SCENARIOS.indexOf(cur.sc) + 1) % SCENARIOS.length];
-    const tone = r.verdict === "avoid" ? "bad" : r.verdict === "safe_to_connect" ? "ok" : "warn";
+    const tone = r.verdict === "avoid" ? "bad" : r.verdict === "safe_to_connect" ? "ok" : r.verdict === "needs_setup" ? "setup" : "warn";
     endTimer = setTimeout(() => {
       endEl.innerHTML = `<div class="pw-card ${tone}">
         <span class="pw-v">${ICON[tone === "ok" ? "check" : tone === "bad" ? "x" : "bang"]}</span>
         <div class="pw-vt">${VERDICT[r.verdict]}</div>
         <div class="pw-vs">Risk ${r.score} / 100 · ${esc(r.checked.server?.name ?? cur.s.target)}</div>
         <div class="pw-fl">${flags.length ? flags.slice(0, 5).map((f) => `<span>${esc(f.id)}</span>`).join("") + (flags.length > 5 ? `<span class="more">+${flags.length - 5}</span>` : "") : `<span class="none">no critical or high findings</span>`}</div>
+        <div class="pw-pip"></div>
         <div class="pw-act">
           <a class="btn primary" href="/r/${esc(cur.s.id)}" data-nav>Open full report ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
           <button class="btn" data-replay>Replay</button>
@@ -201,6 +203,7 @@ export function createPlayer(host, { onReady } = {}) {
         </div>
         ${userTouched ? "" : `<div class="pw-auto"><i></i></div>`}
       </div>`;
+      createPip($(".pw-pip", endEl), { size: 34, compact: true }).say(explain(r), moodFor(r.verdict));
       endEl.hidden = false;
       requestAnimationFrame(() => endEl.classList.add("show"));
       $("[data-replay]", endEl).onclick = () => ((userTouched = true), load(cur.sc));

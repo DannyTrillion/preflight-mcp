@@ -6,6 +6,7 @@ import { renderReport } from "./report.js";
 import { renderLab } from "./lab.js";
 import { renderAgent } from "./agent.js";
 import { openTour, tourSeen } from "./tour.js";
+import { pipOff, setPipOff } from "./pip.js";
 
 const app = $("#app");
 const island = $("#island");
@@ -35,7 +36,13 @@ function route() {
 export function go(path, push = true) {
   const swap = () => {
     if (push) history.pushState({}, "", path);
-    // Guide: the ? button, any [data-tour] link, and once automatically on a first visit.
+    // Pip on/off, remembered per visitor.
+const pipBtn = $("#pipToggle");
+const syncPip = () => (pipBtn.textContent = pipOff() ? "Show Pip" : "Hide Pip");
+pipBtn.addEventListener("click", () => (setPipOff(!pipOff()), syncPip()));
+syncPip();
+
+// Guide: the ? button, any [data-tour] link, and once automatically on a first visit.
 $("#helpBtn").addEventListener("click", () => openTour(go));
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-tour], [data-tour-step]");

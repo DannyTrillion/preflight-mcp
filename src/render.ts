@@ -2,7 +2,7 @@
 import type { Report } from "./types.js";
 
 const ICON: Record<string, string> = { critical: "⛔", high: "🔴", medium: "🟠", low: "🟡", info: "ℹ️", unknown: "❔" };
-const VERDICT: Record<string, string> = { avoid: "⛔ AVOID", use_with_limits: "🟠 USE WITH LIMITS", safe_to_connect: "✅ SAFE TO CONNECT" };
+const VERDICT: Record<string, string> = { avoid: "⛔ AVOID", use_with_limits: "🟠 USE WITH LIMITS", needs_setup: "🔧 NEEDS SETUP", safe_to_connect: "✅ SAFE TO CONNECT" };
 
 export function renderMarkdown(r: Report): string {
   const f = r.facts;

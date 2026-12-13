@@ -111,6 +111,7 @@ function serveFile(res: ServerResponse, file: string) {
 const BADGE_COLORS: Record<string, [string, string]> = {
   safe_to_connect: ["safe", "#2ea043"],
   use_with_limits: ["use with limits", "#d29922"],
+  needs_setup: ["needs setup", "#5b7fd6"],
   avoid: ["avoid", "#da3633"],
 };
 function badge(label: string, value: string, color: string): string {

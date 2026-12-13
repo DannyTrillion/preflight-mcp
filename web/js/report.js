@@ -1,10 +1,12 @@
 import { $, $$, api, esc, ICON, VERDICT, copy, countUp, jsonHtml, reveal, shortTarget } from "./util.js";
 import { createRunView, replay } from "./schematic.js";
 import { startCheck } from "./home.js";
+import { createPip, explain, moodFor } from "./pip.js";
 
 const SAY = {
   avoid: "Do not connect this server to an agent.",
   use_with_limits: "Connect only with approval prompts on, after reviewing the flags.",
+  needs_setup: "It would not start without its settings. Give it test keys and check again.",
   safe_to_connect: "Nothing suspicious was observed in this run.",
 };
 
@@ -134,6 +136,7 @@ export function renderReport(app, id, go) {
           ${gauge(rep.score)}
         </div>
       </div>
+      <div class="rep-pip" id="repPip"></div>
       ${instruments(rep)}
 
       <div id="replayBox" hidden style="margin-top:16px"></div>
@@ -158,6 +161,8 @@ export function renderReport(app, id, go) {
         <p class="note">Checked ${new Date(s.createdAt).toLocaleString()}. ${esc(rep.note)} Text quoted in evidence comes from the server under test.</p>
       </section>
     </div>`;
+
+    setTimeout(() => createPip($("#repPip", app), { size: 56 }).say(explain(rep), moodFor(rep.verdict)), 350);
 
     // gauge + score count-up
     requestAnimationFrame(() => {
