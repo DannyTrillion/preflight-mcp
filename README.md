@@ -2,6 +2,8 @@
 
 **Check an MCP server in a disposable sandbox before your agent connects to it.**
 
+**Live demo:** https://preflight-mcp-production.up.railway.app (MCP endpoint at `/mcp`). Try `fixture:evil`, `npm:@modelcontextprotocol/server-memory` or `pypi:mcp-server-fetch`.
+
 **Run it in two commands:** `npm install && npm run build`, then `SANDCOVERY_API_KEY=ak_… npm run start:http` and open http://localhost:3000 (MCP endpoint at `/mcp`). A Dockerfile, `railway.json` and `render.yaml` are included for one-click hosting.
 
 ![A recorded sandbox run of a malicious MCP server: it reads decoy SSH and AWS keys, phones home before any tool call, leaks a decoy secret and plants a ~/.bashrc hook](docs/screens/player.png)
