@@ -114,6 +114,8 @@ export interface Facts {
   };
   /** Why behaviour is missing, when it is. */
   behaviourSkipped?: string;
+  /** A user-supplied access token was used for the remote handshake (the token itself is never kept). */
+  authSupplied?: boolean;
 }
 
 export interface Flag {

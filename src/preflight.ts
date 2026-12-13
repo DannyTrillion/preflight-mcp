@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { UpstreamError } from "./http.js";
 import { splitPackageSpec } from "./rules.js";
-import { FIXTURE_DIR, runInSandbox, runLocal, runRemote, type SandboxTarget } from "./runners.js";
+import { FIXTURE_DIR, authHeader, runInSandbox, runLocal, runRemote, type SandboxTarget } from "./runners.js";
 import * as sc from "./sandcovery.js";
 import { score } from "./score.js";
 import type { Emit, Facts, Report, Target } from "./types.js";
@@ -48,6 +48,8 @@ export interface PreflightOptions {
   onEvent?: Emit;
   /** Override the clock, for reproducible tests. */
   now?: () => Date;
+  /** Access token for a remote endpoint behind auth. Sent only to that endpoint, never stored. */
+  authToken?: string;
 }
 
 export async function runPreflight(input: string, opts: PreflightOptions = {}): Promise<Report> {
@@ -95,12 +97,15 @@ export async function runPreflight(input: string, opts: PreflightOptions = {}): 
     else facts.behaviourSkipped = "The Wellknown record lists no npm package or MCP endpoint to run.";
   }
 
+  if (opts.authToken && runTarget?.kind !== "remote") throw new Error("An access token only applies to remote https:// MCP endpoints. Packages are tested with decoy keys instead.");
+
   // 3. Behaviour
   if (runTarget && backend !== "none") {
     try {
       if (runTarget.kind === "remote") {
         emit({ type: "step", step: "handshake", status: "running", detail: runTarget.url });
-        facts.behaviour = { mode: "remote", probe: await runRemote(runTarget.url) };
+        facts.behaviour = { mode: "remote", probe: await runRemote(runTarget.url, opts.authToken ? authHeader(opts.authToken) : undefined) };
+        if (opts.authToken) facts.authSupplied = true;
         const hs = facts.behaviour.probe.handshake;
         emit({ type: "step", step: "handshake", status: hs.ok ? "done" : "failed", detail: hs.ok ? `${facts.behaviour.probe.tools?.length ?? 0} tools listed` : hs.error });
         facts.behaviourSkipped = "Remote servers run on someone else's machine; Preflight lists their tools but cannot observe files, network or secrets.";

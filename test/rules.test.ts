@@ -344,3 +344,36 @@ describe("requested vs unprompted traffic", () => {
     expect(r.verdict).toBe("safe_to_connect");
   });
 });
+
+describe("access tokens for remote endpoints", async () => {
+  const { authHeader } = await import("../src/runners.js");
+  it("turns a bare token into a bearer header", () => {
+    expect(authHeader("abc123")).toEqual({ Authorization: "Bearer abc123" });
+    expect(authHeader("Bearer abc123")).toEqual({ Authorization: "Bearer abc123" });
+  });
+  it("accepts one custom header line", () => {
+    expect(authHeader("X-API-Key: k-1")).toEqual({ "X-API-Key": "k-1" });
+    expect(authHeader("Authorization: Bearer t")).toEqual({ Authorization: "Bearer t" });
+  });
+  it("refuses header smuggling", () => {
+    expect(() => authHeader("abc\r\nX-Evil: 1")).toThrow(/single line/);
+    expect(() => authHeader("")).toThrow();
+  });
+});
+
+describe("private reports", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { saveReport, allReports, latestFor, getReport } = await import("../src/store.js");
+  it("are reachable by id but never listed or reused", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pf-priv-"));
+    const r = score(cleanFacts({ target: { kind: "remote", input: "https://private.example/mcp", ref: "https://private.example/mcp" } }));
+    const s = saveReport("https://private.example/mcp", r, [], 1, dir, true);
+    expect(s.private).toBe(true);
+    expect(s.id.length).toBeGreaterThanOrEqual(16);
+    expect(getReport(s.id)?.id).toBe(s.id);
+    expect(allReports().some((x) => x.id === s.id)).toBe(false);
+    expect(latestFor("https://private.example/mcp")).toBeUndefined();
+  });
+});

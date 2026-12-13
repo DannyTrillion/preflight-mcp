@@ -93,7 +93,7 @@ export function buildServer(): McpServer {
           .string()
           .min(1)
           .max(500)
-          .describe("npm:<package>[@version], an https:// MCP endpoint, a Wellknown handle or ag_ id, or fixture:evil / fixture:clean for the bundled demo servers"),
+          .describe("npm:<package>[@version], pypi:<package>[==version], an https:// MCP endpoint, a Wellknown handle or ag_ id, or fixture:evil / fixture:clean for the bundled demo servers"),
         call_tools: z.boolean().optional().describe("Call each tool once with schema-valid sample inputs inside the sandbox (default true). Remote servers are never called."),
         format: z.enum(["markdown", "json", "both"]).optional().describe("Response format (default both)"),
         max_age_minutes: z
@@ -103,15 +103,20 @@ export function buildServer(): McpServer {
           .max(10080)
           .optional()
           .describe("Reuse a stored report for this target if it is at most this old (default 60). 0 forces a fresh sandbox run."),
+        auth_token: z
+          .string()
+          .max(4096)
+          .optional()
+          .describe("Only for a remote https:// endpoint behind auth: a bearer token, or one 'Header-Name: value' line. Sent only to that endpoint (redirects refused), never stored; the report is private and not reused."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ target, call_tools, format, max_age_minutes }) => {
+    async ({ target, call_tools, format, max_age_minutes, auth_token }) => {
       try {
         const fmt = format ?? "both";
         const content: { type: "text"; text: string }[] = [];
         const maxAge = (max_age_minutes ?? 60) * 60_000;
-        const cached = call_tools === false ? undefined : latestFor(target.trim());
+        const cached = call_tools === false || auth_token ? undefined : latestFor(target.trim());
         if (cached && Date.now() - Date.parse(cached.createdAt) <= maxAge) {
           if (fmt !== "json") content.push({ type: "text", text: cached.markdown });
           if (fmt !== "markdown") content.push({ type: "text", text: JSON.stringify({ ...cached.report, report_id: cached.id, cached: true }) });
@@ -119,8 +124,8 @@ export function buildServer(): McpServer {
         }
         const start = Date.now();
         const events: TimedEvent[] = [];
-        const report = await runPreflight(target, { callTools: call_tools ?? true, onEvent: (ev) => events.push({ t: Date.now() - start, ev }) });
-        const stored = saveReport(target.trim(), report, events, Date.now() - start);
+        const report = await runPreflight(target, { callTools: call_tools ?? true, authToken: auth_token, onEvent: (ev) => events.push({ t: Date.now() - start, ev }) });
+        const stored = saveReport(target.trim(), report, events, Date.now() - start, undefined, !!auth_token);
         if (fmt !== "json") content.push({ type: "text", text: renderMarkdown(report) });
         if (fmt !== "markdown") content.push({ type: "text", text: JSON.stringify({ ...compactReport(report), report_id: stored.id, cached: false }) });
         return { content };

@@ -37,6 +37,7 @@ Targets: `npm:<package>[@version]`, `pypi:<package>[==version]`, an `https://` M
 |---|---|
 | npm package | Everything: install scripts, startup behaviour, every tool called once in the sandbox, files, network, decoy secrets, tool metadata, Wellknown history |
 | Remote endpoint | Handshake and `tools/list` (tool metadata), Wellknown history. Tools are **not** called: the server runs on someone else's machine. |
+| Remote endpoint behind auth | The same, with an access token you supply (`auth_token` on `preflight_check`, or the token field in the web app): a bare token is sent as `Authorization: Bearer`, or give one `Header-Name: value` line. It goes only to that endpoint, redirects are refused, it is never stored, and the report is private (reachable by link, never listed or reused). |
 | Wellknown handle | Resolves to the record's npm package or endpoint, then as above |
 
 ## Install
@@ -241,6 +242,7 @@ The risk score (sum of points, capped at 100) is reported alongside as a measure
 | `auth_required` | info | 0 | The endpoint answered with 401/403 (Wellknown or live handshake). |
 | `unknown_behaviour` | unknown | 20 | The server was not run in a sandbox, so file, network and secret handling are unverified. |
 | `needs_configuration` | unknown | 12 | The server exited at startup asking for an API key, token, argument or other setting that a plain install does not provide. |
+| `auth_supplied` | info | 0 | A remote endpoint behind auth was checked with an access token the user supplied. The token was sent only to that endpoint and was not stored. |
 | `decoy_config` | info | 0 | The server asked for API keys or arguments at startup, so Preflight restarted it with decoy values. Tools that call the real service will error; everything else was observed. |
 | `unknown_tools` | unknown | 10 | Neither a live tools/list nor Wellknown's record provided the tool definitions. |
 | `unknown_network` | unknown | 8 | The sandbox ran, but outbound connections could not be sampled. |
@@ -285,7 +287,7 @@ A public instance limits itself: one sandbox run at a time, `PREFLIGHT_RUNS_PER_
 ## Development
 
 ```bash
-npm test            # 101 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
+npm test            # 107 tests: every rule, saved Wellknown and Sandcovery fixtures, probe integration
 npm run typecheck
 npx tsx scripts/smoke.ts                          # MCP client → stdio server
 npx tsx scripts/smoke.ts http://127.0.0.1:3000/mcp  # MCP client → HTTP server

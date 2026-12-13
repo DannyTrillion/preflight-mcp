@@ -499,6 +499,20 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "auth_supplied",
+    severity: "info",
+    points: 0,
+    title: "Checked with your access token",
+    when: "A remote endpoint behind auth was checked with an access token the user supplied. The token was sent only to that endpoint and was not stored.",
+    source: "sandbox",
+    check: (f) =>
+      !f.authSupplied
+        ? null
+        : probe(f)?.handshake.ok
+          ? { explanation: "The handshake and tool listing used the access token you supplied. It was sent only to this endpoint, with redirects refused, and was not stored. This report is private: it is not listed or reused.", evidence: null }
+          : { explanation: "The endpoint rejected the access token you supplied, or failed for another reason. The token was not stored. Check that it is valid for this endpoint.", evidence: null },
+  },
+  {
     id: "decoy_config",
     severity: "info",
     points: 0,

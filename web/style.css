@@ -1448,3 +1448,10 @@ body.no-scroll { overflow: hidden; }
 .bg-vignette { position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 20%, transparent 55%, rgba(0, 0, 0, .55)); }
 @media (max-width: 720px) { .bg-paths { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .bg-grain2, .bg-aurora { animation: none; } .bg-paths circle { display: none; } }
+.tokrow { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; margin: 10px 2px 0; padding: 10px 12px; border-radius: 10px; border: 1px dashed rgba(76, 125, 255, .35); background: rgba(76, 125, 255, .05); animation: piptext .35s var(--ease-out); }
+.tokrow label { font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.tokrow label span { color: var(--dim); font-weight: 400; margin-left: 4px; }
+.tokrow input { min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: #0c0c0d; color: var(--ink); font: 13px var(--mono); }
+.tokrow input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(76, 125, 255, .18); }
+.tokrow .tokhint { grid-column: 2; font-size: 12px; color: var(--mute); }
+@media (max-width: 640px) { .tokrow { grid-template-columns: 1fr; } .tokrow .tokhint { grid-column: 1; } }

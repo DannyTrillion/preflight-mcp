@@ -10,8 +10,8 @@ const EXAMPLES = [
   ["pypi:mcp-server-fetch", "python", "ok"],
 ];
 
-export async function startCheck(target, go, { fresh = false } = {}) {
-  const body = await api(`/api/check${fresh ? "?fresh=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target }) });
+export async function startCheck(target, go, { fresh = false, token = "" } = {}) {
+  const body = await api(`/api/check${fresh || token ? "?fresh=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(token ? { target, token } : { target }) });
   if (body.reportId) go(`/r/${body.reportId}`);
   else go(`/run/${body.jobId}?t=${encodeURIComponent(target)}`);
 }
@@ -51,6 +51,11 @@ export function renderHome(app, go) {
               <input id="q" spellcheck="false" aria-label="Target" placeholder="npm:@modelcontextprotocol/server-memory">
               <button class="btn primary" id="goBtn" type="submit">Run preflight <kbd>↵</kbd></button>
             </form>
+            <div class="tokrow" id="tokRow" hidden>
+              <label for="tok">Access token <span>optional</span></label>
+              <input id="tok" type="password" autocomplete="off" spellcheck="false" placeholder="Bearer token, or Header-Name: value">
+              <span class="tokhint">Sent only to this endpoint. Never stored. The report stays private.</span>
+            </div>
             <div class="console-foot" id="chips">
               <span class="lbl">Try</span>
               ${EXAMPLES.map(([t, tag, c]) => `<button class="chip" data-t="${esc(t)}">${esc(shortTarget(t))}${tag ? ` <span class="tag ${c === "ok" ? "ok" : c ? "" : "ok"}">${esc(tag)}</span>` : ""}</button>`).join("")}
@@ -152,7 +157,7 @@ export function renderHome(app, go) {
     if (mode === "check" && v) {
       if (/^npm:\S+$/.test(v)) (h = `<b>npm package.</b> Installed and run in a fresh sandbox with decoy credentials. Takes about 30–120 seconds.`), (tone = "ok");
       else if (/^pypi:\S+$/.test(v)) (h = `<b>Python package.</b> I'll install it with its own Python in a fresh sandbox full of fake passwords, then run it. Takes about a minute.`), (tone = "ok");
-      else if (/^https?:\/\/\S+$/.test(v)) (h = `<b>Remote endpoint.</b> Checked over the network: handshake, tool text and registry record. Its code can't be sandboxed.`), (tone = "ok");
+      else if (/^https?:\/\/\S+$/.test(v)) (h = `<b>Remote endpoint.</b> I'll connect, read every tool for hidden instructions and check its registry record. Its code runs on someone else's machine, so I can't sandbox it. Behind a login? Add an access token below: I send it only to this endpoint and never keep it.`), (tone = "ok");
       else if (/^fixture:[a-z0-9-]+$/.test(v)) (h = `<b>Bundled test server.</b> One of Preflight's own demo servers.`), (tone = "ok");
       else if (/^(@[\w.-]+\/)?[\w.-]+\/[\w.-]+$/.test(v) || /^@[\w.-]+\/[\w.-]+$/.test(v)) (h = `<b>Looks like an npm package.</b> It will be checked as <code>npm:${esc(v)}</code>.`), (tone = "ok");
       else if (/\s/.test(v)) (h = `That reads like a description. <button type="button" class="linkish" data-sw>Search for a server instead →</button>`), (tone = "warn");
@@ -160,6 +165,8 @@ export function renderHome(app, go) {
       else (h = `Preflight can't tell what this is. Try <code>npm:&lt;package&gt;</code> or an <code>https://</code> URL.`), (tone = "warn");
     }
     pip.say(h, tone === "ok" ? "safe" : tone === "warn" ? "setup" : "idle");
+    const remote = mode === "check" && /^https?:\/\/\S+$/.test(v);
+    if ($("#tokRow", app).hidden === remote) $("#tokRow", app).hidden = !remote;
     $("[data-sw]", pip.el)?.addEventListener("click", () => {
       const v2 = q.value;
       setMode("find");
@@ -174,7 +181,8 @@ export function renderHome(app, go) {
     showErr("");
     goBtn.disabled = true;
     try {
-      await startCheck(target, go, { fresh });
+      const token = !$("#tokRow", app).hidden ? $("#tok", app).value.trim() : "";
+      await startCheck(target, go, { fresh, token });
     } catch (e) {
       showErr(e.message);
     } finally {

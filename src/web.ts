@@ -18,7 +18,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { parseTarget, runPreflight } from "./preflight.js";
 import { labStatus } from "./lab.js";
-import { ROOT } from "./runners.js";
+import { ROOT, authHeader } from "./runners.js";
 import { allReports, getReport, latestFor, saveReport, type TimedEvent } from "./store.js";
 import { search } from "./wellknown.js";
 
@@ -30,6 +30,8 @@ const MAX_QUEUE = 4;
 interface Job {
   id: string;
   target: string;
+  /** Access token for a remote endpoint; held in memory for the run only. */
+  authToken?: string;
   events: TimedEvent[];
   startedAt?: number;
   listeners: Set<ServerResponse>;
@@ -59,13 +61,14 @@ async function pump() {
   broadcast(job, "status", { status: "running" });
   try {
     const report = await runPreflight(job.target, {
+      authToken: job.authToken,
       onEvent: (ev) => {
         const te = { t: Date.now() - job.startedAt!, ev };
         job.events.push(te);
         broadcast(job, "progress", te);
       },
     });
-    const stored = saveReport(job.target, report, job.events, Date.now() - job.startedAt);
+    const stored = saveReport(job.target, report, job.events, Date.now() - job.startedAt, undefined, !!job.authToken);
     job.reportId = stored.id;
     job.status = "done";
     broadcast(job, "report", { id: stored.id });
@@ -74,6 +77,7 @@ async function pump() {
     job.error = (e as Error).message;
     broadcast(job, "failed", { error: job.error });
   } finally {
+    delete job.authToken; // the token never outlives its run
     for (const res of job.listeners) res.end();
     job.listeners.clear();
     running = false;
@@ -174,24 +178,31 @@ export async function handleWeb(req: IncomingMessage, res: ServerResponse): Prom
 
   if (req.method === "POST" && p === "/api/check") {
     let target: string;
+    let authToken: string | undefined;
     try {
-      target = String(JSON.parse(await readBody(req)).target ?? "").trim();
-      parseTarget(target);
+      const body = JSON.parse(await readBody(req));
+      target = String(body.target ?? "").trim();
+      const t = parseTarget(target);
+      if (body.token) {
+        authToken = String(body.token);
+        authHeader(authToken); // validates
+        if (t.kind !== "remote" && t.kind !== "wellknown") throw new Error("An access token only applies to remote https:// MCP endpoints. Packages are tested with decoy keys instead.");
+      }
     } catch (e) {
       return json(res, 400, { error: (e as Error).message }), true;
     }
-    const cached = latestFor(target);
+    const cached = authToken ? undefined : latestFor(target);
     if (cached && Date.now() - Date.parse(cached.createdAt) < CACHE_MS && url.searchParams.get("fresh") !== "1") {
       return json(res, 200, { reportId: cached.id, cached: true }), true;
     }
-    const existing = [...jobs.values()].find((j) => j.target === target && (j.status === "queued" || j.status === "running"));
+    const existing = authToken ? undefined : [...jobs.values()].find((j) => j.target === target && !j.authToken && (j.status === "queued" || j.status === "running"));
     if (existing) return json(res, 202, { jobId: existing.id }), true;
     if (queue.length >= MAX_QUEUE) return json(res, 429, { error: "Preflight is busy. Try again in a minute, or open a report from the gallery." }), true;
     const ip = clientIp(req);
     const recent = (ipRuns.get(ip) ?? []).filter((t) => Date.now() - t < CACHE_MS);
     if (recent.length >= PER_IP_PER_HOUR) return json(res, 429, { error: `Limit of ${PER_IP_PER_HOUR} new checks per hour reached. Cached reports are still available.` }), true;
     ipRuns.set(ip, [...recent, Date.now()]);
-    const job: Job = { id: randomUUID().slice(0, 8), target, events: [], listeners: new Set(), status: "queued" };
+    const job: Job = { id: randomUUID().slice(0, 8), target, authToken, events: [], listeners: new Set(), status: "queued" };
     jobs.set(job.id, job);
     queue.push(job);
     void pump();

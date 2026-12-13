@@ -1,7 +1,7 @@
 // Report storage shared by the web UI and the MCP server: seeds (data/seed, committed)
 // plus reports made at runtime (data/reports). Each stored report can keep the run's
 // timed event log, which the UI replays.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { renderMarkdown } from "./render.js";
@@ -26,6 +26,8 @@ export interface Stored {
   markdown: string;
   events?: TimedEvent[];
   seed?: boolean;
+  /** Checked with a user's access token: reachable by its link only, never listed or reused. */
+  private?: boolean;
 }
 
 const reports = new Map<string, Stored>();
@@ -50,9 +52,11 @@ export function makeStored(target: string, r: Report, events?: TimedEvent[], dur
   return { id, target, createdAt: r.fetched_at, durationMs, report: compactReport(r), markdown: renderMarkdown(r), events };
 }
 
-export function saveReport(target: string, r: Report, events?: TimedEvent[], durationMs?: number, dir = DATA_DIR): Stored {
+export function saveReport(target: string, r: Report, events?: TimedEvent[], durationMs?: number, dir = DATA_DIR, priv = false): Stored {
   load();
-  const stored = makeStored(target, r, events, durationMs);
+  const base = makeStored(target, r, events, durationMs);
+  // Private reports get an unguessable id: the link is the only way in.
+  const stored: Stored = priv ? { ...base, id: randomBytes(12).toString("base64url"), private: true } : base;
   reports.set(stored.id, { ...stored, seed: dir === SEED_DIR });
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -68,12 +72,12 @@ export function getReport(id: string): Stored | undefined {
 
 export function allReports(): Stored[] {
   load();
-  return [...reports.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return [...reports.values()].filter((s) => !s.private).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
 export function latestFor(target: string): Stored | undefined {
   load();
   let best: Stored | undefined;
-  for (const s of reports.values()) if (s.target === target && (!best || s.createdAt > best.createdAt)) best = s;
+  for (const s of reports.values()) if (!s.private && s.target === target && (!best || s.createdAt > best.createdAt)) best = s;
   return best;
 }

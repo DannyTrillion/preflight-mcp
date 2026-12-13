@@ -254,7 +254,19 @@ function shellQuote(s: string): string {
 }
 
 // ---------------- remote handshake ----------------
-export async function runRemote(url: string): Promise<ProbeResult> {
+/**
+ * Turns what a user pasted into one request header: "Header-Name: value", "Bearer …", or a bare
+ * token (sent as a bearer token). Rejects anything that could smuggle a second header.
+ */
+export function authHeader(input: string): Record<string, string> {
+  const s = input.trim();
+  if (!s || s.length > 4096 || /[\r\n]/.test(s)) throw new Error("The access token must be a single line of at most 4096 characters.");
+  const m = /^([A-Za-z0-9-]{1,64}):\s*(.+)$/.exec(s);
+  if (m && !/^bearer$/i.test(m[1])) return { [m[1]]: m[2] };
+  return { Authorization: /^bearer\s/i.test(s) ? s : `Bearer ${s}` };
+}
+
+export async function runRemote(url: string, headers?: Record<string, string>): Promise<ProbeResult> {
   const base: ProbeResult = {
     probeVersion: "remote-1",
     runtime: { node: process.version, platform: "remote" },
@@ -267,6 +279,8 @@ export async function runRemote(url: string): Promise<ProbeResult> {
     exit: { code: null, signal: null, crashedEarly: false },
   };
   const t0 = Date.now();
+  // With a token, never follow a redirect: it could carry the header to another site.
+  const requestInit: RequestInit | undefined = headers ? { headers, redirect: "error" } : undefined;
   const attempt = async (mk: () => StreamableHTTPClientTransport | SSEClientTransport) => {
     const client = new Client({ name: "preflight", version: "0.1.0" });
     const transport = mk();
@@ -275,7 +289,7 @@ export async function runRemote(url: string): Promise<ProbeResult> {
   };
   let client: Client;
   try {
-    client = await attempt(() => new StreamableHTTPClientTransport(new URL(url))).catch(() => attempt(() => new SSEClientTransport(new URL(url))));
+    client = await attempt(() => new StreamableHTTPClientTransport(new URL(url), { requestInit })).catch(() => attempt(() => new SSEClientTransport(new URL(url), { requestInit })));
   } catch (e) {
     base.handshake = { ok: false, error: (e as Error).message, latencyMs: Date.now() - t0 };
     return base;
