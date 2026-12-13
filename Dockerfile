@@ -14,6 +14,7 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY probe ./probe
 COPY fixtures/servers ./fixtures/servers
+COPY fixtures/packages ./fixtures/packages
 COPY web ./web
 COPY data/seed ./data/seed
 USER node

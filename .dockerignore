@@ -3,3 +3,5 @@ dist
 .git
 test
 .env
+.env.*
+data/reports
