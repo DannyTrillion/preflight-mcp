@@ -13,6 +13,33 @@ attack lab (`/lab`). Rerun any row with `npm run lab -- <target>`.
 | Popular real servers not marked `avoid` | 10 / 20 | **20 / 20** |
 | True finding on an official server | `server-everything` leaks env | unchanged, still flagged |
 
+## Round 2: sharper verdicts, and testing servers that need keys
+
+Two more problems showed up when we looked at *how* the verdicts read, not just whether
+they were `avoid`:
+
+- **Small notes added up to a warning.** Exa, Context7 and Firecrawl behaved perfectly but
+  landed on `use_with_limits` because low-weight notes (a new package, an unverified owner,
+  tools that changed recently) crossed a points threshold. The verdict now follows the most
+  serious finding; low, info and unknown flags are notes and never change it on their own.
+- **Servers that need an API key could not be tested.** They exited at startup. Preflight
+  now reads the error, restarts the server once with canary decoys for the settings it asked
+  for, and tests it in full. Doing that exposed one more false alarm (Supabase calls its own
+  API while listing its tools), so traffic while answering a request is now `info`; only
+  traffic at startup or while idle counts as phoning home.
+
+Final verdicts for the 20 popular servers (rules 2026-12-13.1, probe v3):
+
+| Verdict | Servers |
+|---|---|
+| safe_to_connect (17) | GitHub, Filesystem, Brave Search, Slack, Google Maps, Postgres, GitLab, EverArt, Puppeteer, Context7, Playwright, Notion, Supabase, Tavily, Exa, Firecrawl, YouTube transcript |
+| use_with_limits (2) | AWS KB retrieval (uses your AWS credentials), Browser MCP (opens a listening port) |
+| needs_setup (1) | Redis (needs a running Redis database) |
+| avoid (0) | none |
+
+19 of 20 now run in full; 7 of those only because of the decoy-key restart. All 13 attacks
+are still caught and the 3 controls still pass.
+
 ## Three blind spots, found and fixed
 
 We wrote three new attacks aimed at the gaps a quick check leaves. On the old probe all
