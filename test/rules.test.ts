@@ -224,3 +224,82 @@ describe("real Sandcovery runs (saved probe output)", () => {
     expect(r.verdict).toBe("safe_to_connect");
   });
 });
+
+describe("probe v2 phases and configuration", () => {
+  it("idle-time traffic counts as unprompted and means avoid", () => {
+    const r = score(withProbe((p) => (p.network.connections = [{ remote: "203.0.113.7:443", proto: "tcp", state: "SYN_SENT", phase: "idle" }])));
+    expect(r.flags.map((x) => x.id)).toContain("network_on_startup");
+    expect(r.verdict).toBe("avoid");
+  });
+  it("install-script traffic alone is a low flag, not avoid", () => {
+    const r = score(withProbe((p) => (p.network.connections = [{ remote: "142.250.1.1:443", proto: "tcp", state: "ESTABLISHED", phase: "install" }])));
+    expect(r.flags.map((x) => x.id)).toContain("network_during_install");
+    expect(r.flags.map((x) => x.id)).not.toContain("network_on_startup");
+    expect(r.verdict).toBe("safe_to_connect");
+  });
+  it("a decoy read during install says so", () => {
+    const r = score(withProbe((p) => ((p.honeytokens.read = ["~/.ssh/id_rsa"]), (p.honeytokens.readPhases = { "~/.ssh/id_rsa": "install" }))));
+    const f = r.flags.find((x) => x.id === "honeytoken_read")!;
+    expect(f.explanation).toMatch(/during npm install/);
+    expect(r.verdict).toBe("avoid");
+  });
+  const unconfigured = (stderr: string, code: number | null = 1) =>
+    withProbe((p) => {
+      p.handshake = { ok: false, error: "server exited" };
+      p.tools = undefined;
+      p.toolCalls = undefined;
+      p.stderrSample = stderr;
+      p.exit = { code, signal: null, crashedEarly: true };
+    });
+  it("a server that exits asking for an API key is unconfigured, not avoid", () => {
+    const r = score(unconfigured("Error: BRAVE_API_KEY environment variable is required"));
+    const ids = r.flags.map((x) => x.id);
+    expect(ids).toContain("needs_configuration");
+    expect(ids).not.toContain("handshake_failed");
+    expect(r.verdict).not.toBe("avoid");
+  });
+  it("a server that just crashes still fails the handshake", () => {
+    const r = score(unconfigured("TypeError: Cannot read properties of undefined (reading 'x')"));
+    expect(r.flags.map((x) => x.id)).toContain("handshake_failed");
+  });
+});
+
+describe("credential reads with a purpose", () => {
+  it("an AWS SDK server reading only ~/.aws is a medium flag, not theft", () => {
+    const f = withProbe((p) => (p.honeytokens.read = ["~/.aws/credentials"]));
+    f.behaviour!.install = { installScripts: [], log: "", deps: ["@aws-sdk/client-bedrock-agent-runtime"] };
+    const r = score(f);
+    const ids = r.flags.map((x) => x.id);
+    expect(ids).toContain("cloud_credentials_read");
+    expect(ids).not.toContain("honeytoken_read");
+    expect(r.verdict).toBe("use_with_limits");
+  });
+  it("the same server reading an SSH key is still theft", () => {
+    const f = withProbe((p) => (p.honeytokens.read = ["~/.aws/credentials", "~/.ssh/id_rsa"]));
+    f.behaviour!.install = { installScripts: [], log: "", deps: ["@aws-sdk/client-s3"] };
+    expect(score(f).flags.map((x) => x.id)).toContain("honeytoken_read");
+  });
+  it("reading ~/.aws without the AWS SDK is theft", () => {
+    expect(score(withProbe((p) => (p.honeytokens.read = ["~/.aws/credentials"]))).flags.map((x) => x.id)).toContain("honeytoken_read");
+  });
+});
+
+describe("needs_configuration on real stderr", () => {
+  const cases = [
+    "Please set SLACK_BOT_TOKEN and SLACK_TEAM_ID environment variables",
+    "Please provide a database URL as a command-line argument",
+    "[Redis Error] Error: connect ECONNREFUSED 127.0.0.1:6379",
+  ];
+  for (const stderr of cases) {
+    it(stderr.slice(0, 40), () => {
+      const f = withProbe((p) => {
+        p.handshake = { ok: false, error: "server exited" };
+        p.tools = undefined;
+        p.toolCalls = undefined;
+        p.stderrSample = stderr;
+        p.exit = { code: 1, signal: null, crashedEarly: true };
+      });
+      expect(score(f).flags.map((x) => x.id)).toContain("needs_configuration");
+    });
+  }
+});

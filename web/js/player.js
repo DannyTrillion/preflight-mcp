@@ -48,9 +48,11 @@ function schedule(events) {
       if (e.type === "handshake") cap = e.ok ? ["ok", `MCP handshake with ${e.serverInfo?.name ?? "server"} · ${e.latencyMs ?? "?"} ms`] : ["bad", "Handshake failed"];
       if (e.type === "tools") phases.push({ k: "tools", vt, label: "tools" }), (cap = ["", `Listed ${e.names?.length ?? 0} tools · calling each one`]);
       if (e.type === "call_start" && !calls++) phases.push({ k: "calls", vt, label: "calls" });
-      if (e.type === "decoy_read") cap = ["bad", `Read ${e.file}${since ? ` · ${since} after start` : ""}`];
+      if (e.type === "install_start") cap = ["", "Running the package's install scripts · decoys already planted"];
+      if (e.type === "idle") cap = ["", `Idle ${Math.round((e.ms ?? 0) / 1000)} s, timers 10× faster · watching for delayed behaviour`];
+      if (e.type === "decoy_read") cap = ["bad", e.phase === "install" ? `Read ${e.file} during npm install` : e.phase === "idle" ? `Read ${e.file} while idle${since ? ` · ${since} after start` : ""}` : `Read ${e.file}${since ? ` · ${since} after start` : ""}`];
       if (e.type === "secret_leak") cap = ["bad", `Leaked ${e.canary} in ${String(e.where ?? "output").replace(/^tool:/, "").replace(/:/g, " ")}`];
-      if (e.type === "connection") cap = e.phase === "calls" ? ["warn", `Connected to ${e.remote} during a tool call`] : ["bad", `Connected to ${e.remote} before any tool call`];
+      if (e.type === "connection") cap = e.phase === "calls" ? ["warn", `Connected to ${e.remote} during a tool call`] : e.phase === "install" ? ["warn", `Install script connected to ${e.remote}`] : e.phase === "idle" ? ["bad", `Connected to ${e.remote} while idle, unprompted`] : ["bad", `Connected to ${e.remote} before any tool call`];
       if (e.type === "file_write") cap = PERSIST.test(e.file) ? ["bad", `Wrote ${e.file} · persistence hook`] : ["warn", `Wrote ${e.file} outside its folder`];
     }
     out.push({ ...te, vt, cap });

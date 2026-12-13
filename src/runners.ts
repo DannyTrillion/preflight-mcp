@@ -42,6 +42,12 @@ export interface ProbeConfig {
   cwd: string;
   env?: Record<string, string>;
   callTools?: boolean;
+  /** Install scripts to run under observation before the server starts. */
+  install?: { command: string; args: string[]; env?: Record<string, string>; timeoutMs?: number };
+  /** Seconds the server stays watched after its tool calls (ms). */
+  idleMs?: number;
+  /** Long-timer speed-up for Node servers; 1 disables. */
+  clockScale?: number;
 }
 
 // ---------------- local (fixtures only) ----------------
@@ -107,14 +113,14 @@ const pj=JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8"));
 let bin=pj.bin; if(typeof bin==="object"&&bin){const ks=Object.keys(bin);const base=${JSON.stringify(name)}.split("/").pop();bin=bin[base]??bin[ks.find(k=>k.includes(base))??ks[0]];}
 if(!bin&&pj.main)bin=pj.main;
 const s=pj.scripts||{};
-console.log(JSON.stringify({bin:bin?path.join(dir,bin):null,version:pj.version,installScripts:["preinstall","install","postinstall"].filter(k=>s[k]).map(k=>k+": "+s[k])}));
+console.log(JSON.stringify({bin:bin?path.join(dir,bin):null,version:pj.version,deps:Object.keys(pj.dependencies||{}),installScripts:["preinstall","install","postinstall"].filter(k=>s[k]).map(k=>k+": "+s[k])}));
 `.trim();
 
 export interface SandboxRun {
   sandboxId: string;
   provider?: string;
   probe: ProbeResult;
-  install?: { version?: string; installScripts: string[]; log: string };
+  install?: { version?: string; deps?: string[]; installScripts: string[]; log: string };
 }
 
 // Process-wide budget for sandbox runs (web UI and /mcp alike), so a public deployment
@@ -174,13 +180,15 @@ export async function runInSandbox(target: SandboxTarget, callTools = true, emit
         label = spec;
       }
       emit({ type: "step", step: "install", status: "running", detail: `npm install ${label}` });
-      const inst = await sc.exec(box.id, `npm init -y >/dev/null 2>&1; npm install --no-audit --no-fund --loglevel=error ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env: instEnv, timeoutSeconds: 240 });
+      const inst = await sc.exec(box.id, `npm init -y >/dev/null 2>&1; npm install --ignore-scripts --no-audit --no-fund --loglevel=error ${shellQuote(spec)} 2>&1 | tail -20`, { cwd: WORK, env: instEnv, timeoutSeconds: 240 });
       const info = await sc.exec(box.id, `${node} -e ${shellQuote(PKG_INFO(name))}`, { cwd: WORK, env, timeoutSeconds: 30 });
       if (info.exit_code !== 0) throw new Error(`npm install of ${spec} failed: ${(inst.stdout + inst.stderr).slice(-600)}`);
-      const pkg = JSON.parse(info.stdout.trim()) as { bin: string | null; version?: string; installScripts: string[] };
+      const pkg = JSON.parse(info.stdout.trim()) as { bin: string | null; version?: string; deps?: string[]; installScripts: string[] };
       if (!pkg.bin) throw new Error(`${spec} has no "bin" or "main" entry, so there is no server to start`);
-      install = { version: pkg.version, installScripts: pkg.installScripts, log: (inst.stdout + inst.stderr).slice(-1500) };
-      cfg = { command: node, args: [pkg.bin], cwd: WORK, callTools, ...(pkgDir ? { env: { PREFLIGHT_FIXTURE_SAFE_HOME: "1" } } : {}) };
+      install = { version: pkg.version, deps: pkg.deps, installScripts: pkg.installScripts, log: (inst.stdout + inst.stderr).slice(-1500) };
+      // Install scripts were skipped above; the probe runs them under observation (npm rebuild).
+      const fixtureEnv = pkgDir ? { PREFLIGHT_FIXTURE_SAFE_HOME: "1" } : undefined;
+      cfg = { command: node, args: [pkg.bin], cwd: WORK, callTools, env: fixtureEnv, install: { command: "npm", args: ["rebuild", "--loglevel=error"], env: fixtureEnv } };
       emit({ type: "step", step: "install", status: "done", detail: `${name}@${pkg.version}${pkg.installScripts.length ? ` · ${pkg.installScripts.length} install script(s)` : ""}` });
     }
 

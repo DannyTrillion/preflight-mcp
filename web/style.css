@@ -1310,3 +1310,5 @@ body.no-scroll { overflow: hidden; }
 .tour-view { padding-bottom: 24px; }
 .tour-nav { margin-left: auto; }
 @media (max-width: 600px) { .tour-skip kbd { display: none; } }
+.score-board { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 720px) { .score-board { grid-template-columns: 1fr; } .score-board > div { border-right: 0; border-bottom: 1px solid var(--line); } }

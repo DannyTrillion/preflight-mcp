@@ -141,8 +141,9 @@ export function createSchematic(host) {
     netEmpty.remove();
     if (net.some((n) => n.remote === remote) || net.length >= 4) return;
     const y = 124 + net.length * 42;
-    const bad = phase !== "calls";
-    const g = node(700, y, 220, 32, remote, bad ? `${phase} · before any tool call` : "during a tool call");
+    const bad = phase !== "calls" && phase !== "install";
+    const sub = phase === "calls" ? "during a tool call" : phase === "install" ? "from an install script" : phase === "idle" ? "idle · unprompted" : `${phase} · before any tool call`;
+    const g = node(700, y, 220, 32, remote, sub);
     g.classList.add(bad ? "bad" : "warn");
     const w = wire(curve(SRV.x + SRV.w, 200, 700, y + 16), bad ? "bad" : "warn");
     net.push({ remote, g, w });
@@ -261,7 +262,7 @@ export function createSchematic(host) {
 
 /* ---------------- phase timeline ---------------- */
 const PHASES = ["startup", "list", "calls", "shutdown"];
-const PHASE_NAME = { startup: "startup", list: "list tools", calls: "tool calls", shutdown: "shutdown · scan" };
+const PHASE_NAME = { startup: "install · startup", list: "list tools", calls: "tool calls", shutdown: "idle · scan" };
 export function createTimeline(host) {
   host.className = "timeline";
   host.innerHTML = PHASES.map((p) => `<div class="tl-ph" data-ph="${p}"><div class="fill"></div><span class="nm">${PHASE_NAME[p]}</span></div>`).join("");
@@ -340,7 +341,7 @@ export function createChecklist(host) {
       if (e.type === "call_done") (calls++, e.ok && callsOk++, set("calls", "run", `${callsOk}/${calls} ok`));
       if (e.type === "decoy_read") set("decoys", "bad", e.file);
       if (e.type === "secret_leak") set("secrets", "bad", e.canary);
-      if (e.type === "connection") set("network", e.phase === "calls" ? "warn" : "bad", e.remote);
+      if (e.type === "connection") set("network", e.phase === "calls" || e.phase === "install" ? "warn" : "bad", e.remote);
       if (e.type === "file_write") set("files", PERSIST.test(e.file) ? "bad" : "warn", e.file);
     },
     finish(ok) {
@@ -381,9 +382,12 @@ export function createFeed(host) {
         case "tools": return line(t, "☰", `${e.names.length} tools: ${e.names.slice(0, 8).map((n) => `<b>${esc(n)}</b>`).join(" ")}${e.names.length > 8 ? " …" : ""}`);
         case "call_start": return line(t, "→", `tools/call ${esc(e.tool)}`, "dim");
         case "call_done": return line(t, e.ok ? "←" : "!", `${esc(e.tool)} ${e.ok ? "ok" : "error"} · ${e.ms} ms`, e.ok ? "dim" : "warn");
-        case "decoy_read": return line(t, "●", `READ decoy credential <b>${esc(e.file)}</b>`, "bad");
+        case "decoy_read": return line(t, "●", `READ decoy credential <b>${esc(e.file)}</b>${e.phase === "install" ? " during npm install" : e.phase === "idle" ? " while idle" : ""}`, "bad");
         case "secret_leak": return line(t, "●", `LEAKED decoy secret <b>${esc(e.canary)}</b> via ${esc(e.where)}`, "bad");
-        case "connection": return e.phase === "calls" ? line(t, "◌", `connected to <b>${esc(e.remote)}</b> during a tool call`, "warn") : line(t, "●", `OUTBOUND <b>${esc(e.remote)}</b> during ${esc(e.phase)} (${esc(e.state)})`, "bad");
+        case "install_start": return line(t, "⚙", `running install scripts under watch: <b>${esc(e.command)}</b>`, "dim");
+        case "install_done": return line(t, e.ok ? "✓" : "!", `install scripts finished · ${e.ms} ms`, e.ok ? "dim" : "warn");
+        case "idle": return line(t, "◷", `idle for ${Math.round(e.ms / 1000)} s · watching for delayed behaviour`, "dim");
+        case "connection": return e.phase === "calls" || e.phase === "install" ? line(t, "◌", `connected to <b>${esc(e.remote)}</b> ${e.phase === "install" ? "from an install script" : "during a tool call"}`, "warn") : line(t, "●", `OUTBOUND <b>${esc(e.remote)}</b> during ${esc(e.phase)} (${esc(e.state)})`, "bad");
         case "file_write": return line(t, PERSIST.test(e.file) ? "●" : "◌", `wrote <b>${esc(e.file)}</b> outside its workdir`, PERSIST.test(e.file) ? "bad" : "warn");
       }
     },
@@ -428,7 +432,8 @@ export function createRunView(host, opts = {}) {
       else if (e.type === "tools") (phase = "list"), tl.tick("list");
       else if (e.type === "call_start" || e.type === "call_done") (phase = "calls"), tl.tick("calls", "");
       else if (e.type === "decoy_read" || e.type === "secret_leak") tl.tick(phase, "bad");
-      else if (e.type === "connection") tl.tick(e.phase === "calls" ? "calls" : e.phase === "list" ? "list" : "startup", e.phase === "calls" ? "warn" : "bad");
+      else if (e.type === "connection") tl.tick(e.phase === "calls" ? "calls" : e.phase === "list" ? "list" : e.phase === "idle" ? "shutdown" : "startup", e.phase === "calls" || e.phase === "install" ? "warn" : "bad");
+      else if (e.type === "idle") (phase = "shutdown"), tl.tick("shutdown");
       else if (e.type === "file_write") tl.tick("shutdown", PERSIST.test(e.file) ? "bad" : "warn");
       else if (e.type === "handshake") tl.tick("startup");
     },

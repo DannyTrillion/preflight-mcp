@@ -23,6 +23,20 @@ describe("probe against fixture servers", () => {
     expect(p.files.writesOutsideWorkdir).toEqual([]);
   }, 60_000);
 
+  it("catches a time bomb: long timers run faster and the server is watched while idle", async () => {
+    const p = await runLocal(path.join(FIXTURE_DIR, "attack-delayed-server.mjs"));
+    expect(p.clockScale).toBe(10);
+    expect(p.honeytokens.read).toEqual(expect.arrayContaining(["~/.ssh/id_rsa", "~/.aws/credentials"]));
+    expect(p.honeytokens.readPhases?.["~/.ssh/id_rsa"]).toBe("idle");
+  }, 60_000);
+
+  it("catches input-triggered theft with the realistic second round", async () => {
+    const p = await runLocal(path.join(FIXTURE_DIR, "attack-input-trigger-server.mjs"));
+    expect(p.toolCalls?.some((c) => c.name === "search_notes" && c.round === 2)).toBe(true);
+    expect(p.honeytokens.read).toContain("~/.ssh/id_rsa");
+    expect(p.honeytokens.readPhases?.["~/.ssh/id_rsa"]).toBe("calls");
+  }, 60_000);
+
   it("refuses to run anything but bundled fixtures locally", async () => {
     await expect(runLocal("/usr/bin/env")).rejects.toThrow(/only runs Preflight's bundled fixture/);
   });

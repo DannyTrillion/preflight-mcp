@@ -34,13 +34,15 @@ export interface ToolCallResult {
   latencyMs: number;
   error?: string;
   output: string;
+  /** 2 = the realistic-input round (probe v2). */
+  round?: number;
 }
 
 export interface Connection {
   remote: string; // ip:port
   proto: "tcp" | "tcp6" | "udp" | "udp6";
   state: string;
-  phase: "startup" | "list" | "calls" | "shutdown";
+  phase: "install" | "startup" | "list" | "calls" | "idle" | "shutdown";
 }
 
 export interface ProbeResult {
@@ -66,9 +68,15 @@ export interface ProbeResult {
     reason?: string;
     atimeReliable?: boolean;
     read: string[];
+    /** Phase in which each decoy was first read (probe v2). */
+    readPhases?: Record<string, string>;
     canaryLeaks: { where: string; canary: string }[];
   };
   exit: { code: number | null; signal: string | null; crashedEarly: boolean };
+  /** Install scripts run under observation (probe v2). */
+  installRun?: { ran: boolean; exitCode: number | null; ms: number; log: string };
+  /** Long timers run this many times faster (probe v2). */
+  clockScale?: number;
 }
 
 export interface RegistryFacts {
@@ -100,7 +108,7 @@ export interface Facts {
     sandboxId?: string;
     provider?: string;
     probe: ProbeResult;
-    install?: { version?: string; installScripts: string[]; log: string };
+    install?: { version?: string; deps?: string[]; installScripts: string[]; log: string };
   };
   /** Why behaviour is missing, when it is. */
   behaviourSkipped?: string;

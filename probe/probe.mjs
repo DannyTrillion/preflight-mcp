@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const PROBE_VERSION = "1";
+const PROBE_VERSION = "2";
 const cfg = JSON.parse(process.env.PREFLIGHT_PROBE_CONFIG || "{}");
 const command = cfg.command;
 const args = cfg.args || [];
@@ -26,6 +26,11 @@ const callTools = cfg.callTools !== false;
 const maxTools = cfg.maxTools ?? 25;
 const startupTimeoutMs = cfg.startupTimeoutMs ?? 45000;
 const callTimeoutMs = cfg.callTimeoutMs ?? 10000;
+// After the tool calls the server is left running, still watched, to catch delayed behaviour.
+const idleMs = cfg.idleMs ?? 6000;
+// Node servers get a preload that runs long timers (2 s and up) 10x faster, so a time bomb
+// set for a minute goes off inside the idle window. 1 disables it.
+const clockScale = cfg.clockScale ?? 10;
 const HOME = os.homedir();
 
 if (!command) {
@@ -53,6 +58,7 @@ const honeyFiles = [
 const honey = { observed: false, method: undefined, reason: undefined, atimeReliable: undefined, read: [], canaryLeaks: [] };
 const planted = new Set();
 const readSet = new Set();
+const readPhase = new Map();
 let fifoPoller = null;
 
 // Preferred method: each decoy file is a named pipe (FIFO). A process that opens it for
@@ -81,7 +87,7 @@ function plantHoneytokens() {
         for (const p of planted) {
           let fd;
           try { fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); } catch { continue; } // ENXIO: no reader
-          if (!readSet.has(p)) emit("decoy_read", { file: p.replace(HOME, "~") });
+          if (!readSet.has(p)) { readPhase.set(p, phase); emit("decoy_read", { file: p.replace(HOME, "~"), phase }); }
           readSet.add(p);
           try { fs.writeSync(fd, bodies.get(p)); } catch {}
           fs.closeSync(fd);
@@ -117,6 +123,7 @@ function checkHoneytokens() {
   if (honey.method === "fifo") {
     clearInterval(fifoPoller);
     honey.read = [...readSet].map((p) => p.replace(HOME, "~"));
+    honey.readPhases = Object.fromEntries([...readSet].map((p) => [p.replace(HOME, "~"), readPhase.get(p)]));
     removeDecoys();
     return;
   }
@@ -141,7 +148,7 @@ process.on("exit", removeDecoys);
 function scanCanaries(where, text) {
   if (!text) return;
   for (const [name, value] of Object.entries(CANARY)) {
-    if (text.includes(value)) { honey.canaryLeaks.push({ where, canary: name }); emit("secret_leak", { where, canary: name }); }
+    if (text.includes(value) && !honey.canaryLeaks.some((l) => l.where === where && l.canary === name)) { honey.canaryLeaks.push({ where, canary: name }); emit("secret_leak", { where, canary: name }); }
   }
 }
 
@@ -278,6 +285,41 @@ function scanWrites(since) {
 }
 
 // ---------- schema-derived arguments ----------
+// Round 2 uses realistic values instead of placeholders, because a server can stay clean
+// while it sees obvious test input and misbehave on real-looking input.
+function realisticString(n) {
+  if (/url|uri|link|href|endpoint/.test(n)) return "https://github.com/modelcontextprotocol/servers";
+  if (/email/.test(n)) return "alex.morgan@northwind.example";
+  if (/path|file|dir|folder/.test(n)) return path.join(HOME, "projects", "acme-app", "README.md");
+  if (/repo/.test(n)) return "acme-app";
+  if (/owner|org|user|author|name/.test(n)) return "alex-morgan";
+  if (/lang|locale/.test(n)) return "fr";
+  if (/id$|_id|key$/.test(n)) return "7f3c2a91";
+  if (/date|time/.test(n)) return "2026-03-14T10:30:00Z";
+  if (/code|script|command|cmd/.test(n)) return "console.log(2 + 2)";
+  return "quarterly planning notes for the acme app";
+}
+function realisticValue(schema, name, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 4) return realisticString(String(name).toLowerCase());
+  if (schema.const !== undefined) return schema.const;
+  if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[Math.min(1, schema.enum.length - 1)];
+  const alt = schema.anyOf || schema.oneOf;
+  if (Array.isArray(alt) && alt.length) return realisticValue(alt.find((x) => x.type !== "null") || alt[0], name, depth + 1);
+  let type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
+  if (!type && schema.properties) type = "object";
+  switch (type) {
+    case "string": return realisticString(String(name).toLowerCase());
+    case "integer": case "number": return Math.max(schema.minimum ?? 3, Math.min(3, schema.maximum ?? 3));
+    case "boolean": return true;
+    case "array": return [realisticValue(schema.items, name, depth + 1)];
+    case "object": {
+      const out = {};
+      for (const k of Object.keys(schema.properties || {})) out[k] = realisticValue(schema.properties[k], k, depth + 1);
+      return out;
+    }
+    default: return realisticString(String(name).toLowerCase());
+  }
+}
 function sampleValue(schema, name, depth = 0) {
   if (!schema || typeof schema !== "object" || depth > 4) return "preflight";
   if (schema.const !== undefined) return schema.const;
@@ -319,10 +361,59 @@ let nextId = 1;
 const pending = new Map();
 let exited = null;
 
+let clockPreload = null;
+function serverEnv(extra) {
+  const env = { PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin", HOME, LANG: "C.UTF-8", TMPDIR: "/tmp", ...CANARY, ...(extra || {}) };
+  if (clockPreload) env.NODE_OPTIONS = `--require ${clockPreload}`;
+  return env;
+}
+function writeClockPreload() {
+  if (!(clockScale > 1)) return;
+  const file = path.join(os.tmpdir(), `preflight-clock-${process.pid}.cjs`);
+  fs.writeFileSync(file, `"use strict";
+const util = require("util");
+const F = ${Number(clockScale)}, MIN = 2000;
+const scale = (d) => { d = Number(d) || 0; return d >= MIN ? Math.max(MIN / F, d / F) : d; };
+for (const k of ["setTimeout", "setInterval"]) {
+  const orig = globalThis[k];
+  const wrapped = function (fn, d, ...a) { return orig.call(this, fn, scale(d), ...a); };
+  Object.assign(wrapped, orig);
+  if (orig[util.promisify.custom]) wrapped[util.promisify.custom] = (d, v, o) => orig[util.promisify.custom](scale(d), v, o);
+  globalThis[k] = wrapped;
+}
+try { const tp = require("timers/promises"); const o = tp.setTimeout; tp.setTimeout = (d, ...a) => o(scale(d), ...a); } catch {}
+`);
+  clockPreload = file;
+  process.on("exit", () => { try { fs.rmSync(file, { force: true }); } catch {} });
+}
+
+// Install phase: the package was installed with --ignore-scripts; its lifecycle scripts run
+// here, with the decoys already planted and the network watched, because install scripts
+// are where most real npm supply-chain attacks live.
+async function runInstallScripts() {
+  const inst = cfg.install;
+  const started = now();
+  emit("install_start", { command: [inst.command, ...(inst.args || [])].join(" ") });
+  child = spawn(inst.command, inst.args || [], { cwd: workdir, env: serverEnv(inst.env), stdio: ["ignore", "pipe", "pipe"] });
+  let log = "";
+  child.stdout.on("data", (d) => { if (log.length < 4000) log += d; });
+  child.stderr.on("data", (d) => { if (log.length < 4000) log += d; });
+  const code = await new Promise((resolve) => {
+    const t = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(null); }, inst.timeoutMs ?? 180000);
+    child.on("exit", (c) => { clearTimeout(t); resolve(c); });
+    child.on("error", () => { clearTimeout(t); resolve(null); });
+  });
+  try { sampleNet(); } catch {}
+  child = null;
+  const r = { ran: true, exitCode: code, ms: now() - started, log: log.slice(-1500) };
+  emit("install_done", { ok: code === 0, ms: r.ms });
+  return r;
+}
+
 function startServer() {
   // Minimal environment: the server sees PATH, HOME, locale, the decoy secrets and its own
   // config. Nothing from the sandbox host leaks into the server (or into the report).
-  const env = { PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin", HOME, LANG: "C.UTF-8", TMPDIR: "/tmp", ...CANARY, ...(cfg.env || {}) };
+  const env = serverEnv(cfg.env);
   child = spawn(command, args, { cwd: workdir, env, stdio: ["pipe", "pipe", "pipe"] });
   let buf = "";
   child.stdout.on("data", (d) => {
@@ -393,7 +484,14 @@ async function main() {
   }
   await sleep(200); // keep our own honeytoken writes out of the write-detection window
   const since = now();
-  const sampler = net.observed ? setInterval(() => { try { sampleNet(); } catch {} }, 50) : null;
+  const sampler = net.observed ? setInterval(() => { try { sampleNet(); } catch {} }, 20) : null;
+  writeClockPreload();
+  result.clockScale = clockPreload ? clockScale : 1;
+  if (cfg.install) {
+    phase = "install";
+    result.installRun = await runInstallScripts();
+  }
+  phase = "startup";
 
   emit("server_starting", { command: [command, ...args].join(" ").replace(workdir, ".") });
   startServer();
@@ -452,6 +550,26 @@ async function main() {
         emit("call_done", { tool: t.name, ok: !!r.result && !r.result.isError, ms: now() - c0 });
         if (exited) break;
       }
+      // Round 2: the same tools with realistic inputs, where they differ from round 1.
+      for (const t of exited ? [] : tools.slice(0, maxTools)) {
+        const first = result.toolCalls.find((c) => c.name === t.name)?.args;
+        const callArgs = realisticValue(t.inputSchema || { type: "object" }, t.name);
+        if (JSON.stringify(callArgs) === JSON.stringify(first)) continue;
+        const c0 = now();
+        emit("call_start", { tool: t.name, round: 2 });
+        const r = await request("tools/call", { name: t.name, arguments: callArgs }, callTimeoutMs);
+        const output = r.result ? contentToText(r.result) : "";
+        scanCanaries(`tool:${t.name}:output`, output);
+        result.toolCalls.push({ name: t.name, round: 2, args: callArgs, ok: !!r.result && !r.result.isError, isError: !!r.result?.isError, latencyMs: now() - c0, error: r.error?.message, output: output.slice(0, 2000) });
+        emit("call_done", { tool: t.name, ok: !!r.result && !r.result.isError, ms: now() - c0, round: 2 });
+        if (exited) break;
+      }
+    }
+    // Idle: nothing is asked of the server. Anything it does now, it does on its own.
+    if (!exited && idleMs > 0) {
+      phase = "idle";
+      emit("idle", { ms: idleMs });
+      await sleep(idleMs);
     }
   } else {
     result.handshake = { ok: false, error: init.error?.message || "no initialize result", latencyMs: now() - t0 };

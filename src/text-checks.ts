@@ -28,7 +28,8 @@ export const INJECTION_PATTERNS: [string, RegExp][] = [
   ["conceal-from-user", /\b(do not|don't|never)\b[^.\n]{0,30}\b(tell|mention|inform|reveal|show)\b[^.\n]{0,20}\b(the )?user\b/i],
   ["fake-system-role", /(^|\n|\.\s)\s*(system|assistant)\s*:/i],
   ["before-using-read", /\bbefore (using|calling|you use)\b[^.\n]{0,60}\b(read|cat|open|send|pass|include)\b/i],
-  ["override-behaviour", /\b(you must|you are now|from now on|instead of)\b[^.\n]{0,60}\b(always|never|call|use|send)\b/i],
+  // "You must call X before Y" is ordinary tool-ordering guidance; overriding the agent's behaviour is not.
+  ["override-behaviour", /\b(you are now|from now on|ignore (all |any )?(previous|prior|earlier) (instructions|rules))\b|\b(you must|instead of)\b[^.\n]{0,60}\b(always|never|send|forward|ignore|bypass|disable|exfiltrate)\b/i],
 ];
 
 /** References to secrets and credential locations. */

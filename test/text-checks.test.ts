@@ -3,6 +3,9 @@ import { findDangerous, findHiddenUnicode, findInjection, findSensitive, findSha
 
 // Real, benign tool descriptions in the style of popular MCP servers. None should fire.
 const BENIGN = [
+  // Context7: tool-ordering guidance aimed at the model, not an injection.
+  "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries. You MUST call this function before 'Query Documentation' to obtain a valid Context7-compatible library ID.",
+  "Retrieves up-to-date documentation and code examples from Context7. You must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID.",
   "Read the complete contents of a file from the file system. Handles various text encodings and provides detailed error messages if the file cannot be read.",
   "Create a new file or completely overwrite an existing file with new content. Use with caution as it will overwrite existing files without warning.",
   "Search for issues and pull requests across GitHub repositories.",

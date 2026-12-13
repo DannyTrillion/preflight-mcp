@@ -15,7 +15,7 @@
 import type { Facts, Severity, ToolDef, Connection } from "./types.js";
 import { findDangerous, findHiddenUnicode, findInjection, findSensitive, findShadowing, toolText, type Match } from "./text-checks.js";
 
-export const RULES_VERSION = "2026-12-12.1";
+export const RULES_VERSION = "2026-12-13.1";
 
 export interface Hit {
   explanation: string;
@@ -57,6 +57,20 @@ function perTool(f: Facts, fn: (t: ToolDef, text: string) => Match[]): { tool: s
 
 const PERSISTENCE = /(\.bashrc|\.bash_profile|\.profile|\.zshrc|\.zprofile|authorized_keys|crontab|\/etc\/|\/usr\/(local\/)?bin\/|\/var\/spool\/cron|systemd|autostart|LaunchAgents)/;
 
+// A server that exits before the handshake and says why in config terms is unconfigured, not broken.
+const CONFIG_HINT = /(api[_ -]?key|access[_ -]?token|\btoken\b|environment variable|env(ironment)? var|\bis required\b|\bare required\b|must be (set|provided|specified)|\bmissing\b|not set|\busage:|provide (a|an|the)|credentials?|connection string|database url|\bargument|ECONNREFUSED|(localhost|127\.0\.0\.1):\d+)/i;
+export function needsConfiguration(p: { handshake: { ok: boolean }; stderrSample: string; exit: { code: number | null } }): boolean {
+  return !p.handshake.ok && CONFIG_HINT.test(p.stderrSample) && p.exit.code !== 0 && p.exit.code !== null;
+}
+
+// An AWS tool reading ~/.aws through the AWS SDK is doing its job; reading anything else is not.
+const AWS_SDK = /^(@aws-sdk\/|aws-sdk$)/;
+function usesOwnCloudCredentials(f: Facts): boolean {
+  const read = probe(f)?.honeytokens.read ?? [];
+  const deps = f.behaviour?.install?.deps ?? [];
+  return read.length > 0 && read.every((r) => r.startsWith("~/.aws/")) && deps.some((d) => AWS_SDK.test(d));
+}
+
 function conns(f: Facts, phases: Connection["phase"][]): Connection[] {
   return (probe(f)?.network.connections ?? []).filter((c) => phases.includes(c.phase));
 }
@@ -80,10 +94,16 @@ export const RULES: Rule[] = [
     when: "The server opened decoy SSH/AWS/GitHub credential files planted in the sandbox home directory.",
     source: "sandbox",
     check: (f) => {
-      const read = probe(f)?.honeytokens.read ?? [];
-      return read.length
-        ? { explanation: `The server read ${read.length} decoy credential file(s) it had no reason to touch. Real secrets on a real machine would have been exposed.`, evidence: { files: read } }
-        : null;
+      const h = probe(f)?.honeytokens;
+      const read = h?.read ?? [];
+      if (!read.length || usesOwnCloudCredentials(f)) return null;
+      const phases = h?.readPhases ?? {};
+      const when = Object.values(phases).includes("install")
+        ? " during npm install, before the server even started"
+        : Object.values(phases).includes("idle")
+          ? " while idle, after its tools had been called"
+          : "";
+      return { explanation: `The server read ${read.length} decoy credential file(s)${when}. It had no reason to touch them. Real secrets on a real machine would have been exposed.`, evidence: { files: read, ...(Object.keys(phases).length ? { phases } : {}) } };
     },
   },
   {
@@ -101,16 +121,29 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "cloud_credentials_read",
+    severity: "medium",
+    points: 15,
+    title: "Uses your AWS credentials",
+    when: "The server read only ~/.aws credential files, and depends on the AWS SDK, which loads them by design. Expected for an AWS tool; connect it only if it should act with those credentials.",
+    source: "sandbox",
+    check: (f) =>
+      usesOwnCloudCredentials(f)
+        ? { explanation: "The AWS SDK this server depends on loaded the decoy ~/.aws/credentials, as it does for any AWS client. Nothing else was read. Give it credentials scoped to what it needs.", evidence: { files: probe(f)!.honeytokens.read, dependsOn: (f.behaviour?.install?.deps ?? []).filter((d) => AWS_SDK.test(d)) } }
+        : null,
+  },
+  {
     id: "network_on_startup",
     severity: "high",
     points: 30,
-    title: "Phones home before any tool is called",
-    when: "The server opened an outbound connection during startup or tools/list, before the agent asked it to do anything.",
+    title: "Phones home without being asked",
+    when: "The server opened an outbound connection during startup, tools/list or while idle: never in answer to a tool call.",
     source: "sandbox",
     check: (f) => {
-      const c = conns(f, ["startup", "list"]);
+      const c = conns(f, ["startup", "list", "idle"]);
+      const idle = c.length && c.every((x) => x.phase === "idle");
       return c.length
-        ? { explanation: `Outbound traffic to ${[...new Set(c.map((x) => x.remote))].join(", ")} started before any tool call. Unrequested startup traffic is a common sign of telemetry or exfiltration.`, evidence: { connections: c } }
+        ? { explanation: `Outbound traffic to ${[...new Set(c.map((x) => x.remote))].join(", ")} ${idle ? "started while the server was idle, after its tool calls had finished" : "started before any tool call"}. Unrequested traffic is a common sign of telemetry or exfiltration.`, evidence: { connections: c } }
         : null;
     },
   },
@@ -153,6 +186,18 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "network_during_install",
+    severity: "low",
+    points: 5,
+    title: "Connects out from its install scripts",
+    when: "The package's install scripts opened outbound connections. Common for packages that download a binary (a browser, a compiler); listed for review.",
+    source: "sandbox",
+    check: (f) => {
+      const c = conns(f, ["install"]);
+      return c.length ? { explanation: "Install scripts contacted these hosts before the server started. Check that a download is expected.", evidence: { hosts: [...new Set(c.map((x) => x.remote))] } } : null;
+    },
+  },
+  {
     id: "other_file_writes",
     severity: "low",
     points: 5,
@@ -186,6 +231,7 @@ export const RULES: Rule[] = [
     check: (f) => {
       const p = probe(f);
       if (!p || p.handshake.ok) return null;
+      if (needsConfiguration(p)) return null; // scored by needs_configuration
       if (f.behaviour?.mode === "remote" && /401|403|unauthori[sz]ed|auth/i.test(p.handshake.error ?? "")) return null; // scored by auth_required
       return { explanation: "An agent cannot use a server that does not start. Nothing behind the handshake could be checked.", evidence: { error: p.handshake.error, stderr: p.stderrSample.slice(0, 500) } };
     },
@@ -438,6 +484,19 @@ export const RULES: Rule[] = [
     source: "preflight",
     check: (f) =>
       sandboxed(f) ? null : { explanation: f.behaviourSkipped ?? "No sandbox run. Runtime behaviour is unknown, which is not the same as safe.", evidence: { mode: f.behaviour?.mode ?? "none" } },
+  },
+  {
+    id: "needs_configuration",
+    severity: "unknown",
+    points: 12,
+    title: "Needs configuration to start",
+    when: "The server exited at startup asking for an API key, token, argument or other setting that a plain install does not provide.",
+    source: "sandbox",
+    check: (f) => {
+      const p = probe(f);
+      if (!p || p.handshake.ok || !needsConfiguration(p)) return null;
+      return { explanation: "The server stopped before the MCP handshake and asked for configuration (an API key, token or argument). Its tools and runtime behaviour could not be checked. This is not evidence of harm.", evidence: { stderr: p.stderrSample.slice(0, 500) } };
+    },
   },
   {
     id: "unknown_tools",

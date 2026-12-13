@@ -84,12 +84,12 @@ export function renderHome(app, go) {
         <div class="lc-l">
           <span class="eyebrow">Attack lab</span>
           <h2 class="h2">Real attacks. <em>Caught in the act.</em></h2>
-          <p>Each attack is a tiny malicious MCP server that does one bad thing. Each runs in a real sandbox, next to official servers that must come back clean.</p>
+          <p>Each attack is a tiny malicious MCP server that does one bad thing, from install-script theft to a time bomb. Each runs in a real sandbox, next to 22 real servers that must not be flagged.</p>
           <div class="lc-stats" id="stats">
             <div class="stat" style="--c:var(--bad)"><b id="sCaught">–</b><span>attacks caught</span></div>
             <div class="stat" style="--c:var(--safe)"><b id="sClean">–</b><span>clean servers passed</span></div>
-            <div class="stat"><b id="sRuns">–</b><span>real sandbox runs</span></div>
-            <div class="stat" style="--c:var(--accent)"><b>0</b><span>LLM calls in a verdict</span></div>
+            <div class="stat" style="--c:var(--accent)"><b id="sRuns">–</b><span>popular servers, no false alarm</span></div>
+            <div class="stat"><b>0</b><span>LLM calls in a verdict</span></div>
           </div>
           <a class="btn primary" href="/lab" data-nav>Open the attack lab ${ICON.arrow.replace("<svg", '<svg width="14" height="14"')}</a>
         </div>
@@ -225,6 +225,7 @@ export function renderHome(app, go) {
       $("#annCaught", app).textContent = `${totals.caught}/${totals.attacks}`;
       sc.innerHTML = `<span>0</span><small> / ${totals.attacks}</small>`;
       cl.innerHTML = `<span>0</span><small> / ${totals.controls}</small>`;
+      rn.innerHTML = `<span>0</span><small> / ${totals.corpus}</small>`;
       const pick = [...rows.filter((r) => r.kind === "attack" && r.pass).slice(0, 5), ...rows.filter((r) => r.kind === "control" && r.pass).slice(0, 2)];
       $("#mini", app).innerHTML = pick
         .map(
@@ -239,7 +240,7 @@ export function renderHome(app, go) {
         if (!e.isIntersecting) return;
         countUp($("span", sc), totals.caught);
         countUp($("span", cl), totals.clean);
-        countUp(rn, totals.reports);
+        countUp($("span", rn), totals.corpusClean);
         io.disconnect();
       });
       io.observe($("#stats", app));
